@@ -12,13 +12,18 @@ import type { MongoClient } from "mongodb";
 import { createApp } from "../src/app";
 import { collections, connect } from "../src/db";
 import { env } from "../src/env";
-import { createOtpMailer } from "../src/mailer";
+import { createBrevoApiMailer, createOtpMailer, parseFrom } from "../src/mailer";
+import http from "node:http";
 import { seed } from "../src/seed";
 
 const inbox: { to: string; raw: string }[] = [];
 let smtp: SMTPServer;
 let port = 0;
 let app: Express;
+let brevoApp: Express;
+let brevoBadKeyApp: Express;
+let brevo: http.Server;
+const brevoCalls: { path: string; key: string; body: { sender: { name?: string; email: string }; to: { email: string }[]; subject: string; textContent: string } }[] = [];
 let brokenApp: Express;
 let client: MongoClient;
 let c: ReturnType<typeof collections>;
@@ -37,6 +42,18 @@ before(async () => {
   await new Promise<void>(r => smtp.listen(0, "127.0.0.1", () => r()));
   port = (smtp.server.address() as AddressInfo).port;
 
+  // A stand-in for api.brevo.com: accepts the key "good-key", rejects anything else like Brevo does.
+  brevo = http.createServer((req, res) => {
+    let raw = ""; req.on("data", d => raw += d); req.on("end", () => {
+      const key = String(req.headers["api-key"] ?? "");
+      if (key !== "good-key") { res.writeHead(401, { "content-type": "application/json" }); return res.end(JSON.stringify({ code: "unauthorized", message: "Key not found" })); }
+      if (req.url === "/v3/smtp/email") brevoCalls.push({ path: req.url, key, body: JSON.parse(raw) });
+      res.writeHead(201, { "content-type": "application/json" }); res.end(JSON.stringify({ messageId: "<x@brevo>" }));
+    });
+  });
+  await new Promise<void>(r => brevo.listen(0, "127.0.0.1", () => r()));
+  const brevoUrl = `http://127.0.0.1:${(brevo.address() as AddressInfo).port}`;
+
   const conn = await connect(env.mongoUri, env.testDbName);
   client = conn.client;
   await seed(conn.db);
@@ -46,11 +63,16 @@ before(async () => {
   mailers.push(good, bad);
   // No otpDevCode: every code is random, like production.
   app = createApp(c, { jwtSecret: "t", sendOtp: good.sendOtp });
+  const api = createBrevoApiMailer({ apiKey: "good-key", from: "BIT-Basket <codes@bitbasket.test>", baseUrl: brevoUrl });
+  const badKey = createBrevoApiMailer({ apiKey: "wrong", from: "x@y.z", baseUrl: brevoUrl });
+  brevoApp = createApp(c, { jwtSecret: "t", sendOtp: api.sendOtp });
+  brevoBadKeyApp = createApp(c, { jwtSecret: "t", sendOtp: badKey.sendOtp });
   brokenApp = createApp(c, { jwtSecret: "t", sendOtp: bad.sendOtp });
 });
 after(async () => {
   mailers.forEach(m => m.close());
   await new Promise<void>(r => smtp.close(() => r()));
+  await new Promise<void>(r => brevo.close(() => r()));
   await client?.close();
 });
 
@@ -85,5 +107,31 @@ describe("login codes by email", () => {
     assert.match(r.body.error, /Couldn't send the email/);
     // No 30-second wait, because no code was stored.
     await request(app).post("/api/auth/student/send-otp").send({ email: "24ece0088@bitmesra.ac.in" }).expect(204);
+  });
+});
+
+describe("login codes via Brevo's HTTPS API (for hosts that block SMTP)", () => {
+  test("sends the code with the API key, sender and recipient; the code logs in", async () => {
+    await c.otps.deleteMany({});
+    await request(brevoApp).post("/api/auth/student/send-otp").send({ email: "api.user@example.com" }).expect(204);
+    const call = brevoCalls.at(-1)!;
+    assert.equal(call.key, "good-key");
+    assert.deepEqual(call.body.sender, { name: "BIT-Basket", email: "codes@bitbasket.test" });
+    assert.deepEqual(call.body.to, [{ email: "api.user@example.com" }]);
+    const code = call.body.subject.match(/^(\d{6}) is your BIT Basket login code$/)?.[1];
+    assert.ok(code && call.body.textContent.includes(code));
+    await request(brevoApp).post("/api/auth/student/verify").send({ email: "api.user@example.com", otp: code }).expect(200);
+  });
+
+  test("a rejected API key tells the user to retry and stores no code", async () => {
+    const r = await request(brevoBadKeyApp).post("/api/auth/student/send-otp").send({ email: "api.user2@example.com" }).expect(502);
+    assert.match(r.body.error, /Couldn't send the email/);
+    assert.equal(await c.otps.countDocuments({ _id: "student:api.user2@example.com" }), 0);
+  });
+
+  test("MAIL_FROM formats are understood", () => {
+    assert.deepEqual(parseFrom('"BIT-Basket <a@b.in>"'), { name: "BIT-Basket", email: "a@b.in" });
+    assert.deepEqual(parseFrom("BIT Basket <a@b.in>"), { name: "BIT Basket", email: "a@b.in" });
+    assert.deepEqual(parseFrom("a@b.in"), { name: undefined, email: "a@b.in" });
   });
 });

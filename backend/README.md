@@ -28,7 +28,7 @@ Students sign in with their `@bitmesra.ac.in` email and a 6-digit code (same `OT
 
 ## Login codes by email
 
-Codes are emailed over SMTP when `SMTP_HOST` is set in `.env` (see the examples there for Gmail and Brevo). Remove `OTP_DEV_CODE` so every login gets a random code. On startup the server checks the SMTP login and prints whether email is working. If an email can't be sent, the student sees "Couldn't send the email" and can retry straight away.
+Codes are emailed through Brevo's HTTPS API when `BREVO_API_KEY` is set (needed on Render's free plan, which blocks SMTP ports), otherwise over SMTP when `SMTP_HOST` is set (see the examples in `.env.example`). Remove `OTP_DEV_CODE` so every login gets a random code. On startup the server checks the SMTP login and prints whether email is working. If an email can't be sent, the student sees "Couldn't send the email" and can retry straight away.
 
 ## Payments
 

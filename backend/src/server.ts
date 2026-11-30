@@ -2,7 +2,7 @@ import { createApp } from "./app";
 import { collections, connect, ensureIndexes } from "./db";
 import { env } from "./env";
 import { expireUnpaidOrders } from "./orders";
-import { createOtpMailer } from "./mailer";
+import { createBrevoApiMailer, createOtpMailer } from "./mailer";
 
 const { client, db } = await connect(env.mongoUri, env.dbName).catch((e: Error) => {
   const tls = /SSL alert number 80|tlsv1 alert internal error/.test(String((e as { cause?: unknown }).cause ?? e.message));
@@ -20,13 +20,15 @@ if (!(await c.staff.countDocuments())) {
   console.warn("The database has no staff yet. Run `pnpm --filter backend seed` to load the starter data.");
 }
 
-const mailer = env.smtp ? createOtpMailer(env.smtp) : undefined;
+// Brevo's HTTPS API if a key is set (works where SMTP ports are blocked), else SMTP, else log only.
+const mailer = env.brevoApiKey ? createBrevoApiMailer({ apiKey: env.brevoApiKey, from: env.mailFrom })
+  : env.smtp ? createOtpMailer(env.smtp) : undefined;
 if (mailer) {
   mailer.verify()
-    .then(() => console.log(`Email: login codes are sent via ${env.smtp!.host} from ${env.smtp!.from}`))
-    .catch(e => console.error(`Email: can't log in to ${env.smtp!.host} (${(e as Error).message}). Check SMTP_* in backend/.env.`));
+    .then(() => console.log(`Email: login codes are sent via ${mailer.describe}`))
+    .catch(e => console.error(`Email: can't use ${mailer.describe} (${(e as Error).message}). Check BREVO_API_KEY / SMTP_* settings.`));
 } else {
-  console.log("Email: SMTP_HOST is not set, so login codes are only printed in this log.");
+  console.log("Email: neither BREVO_API_KEY nor SMTP_HOST is set, so login codes are only printed in this log.");
 }
 
 const app = createApp(c, {

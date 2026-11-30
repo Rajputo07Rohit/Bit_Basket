@@ -39,7 +39,8 @@ git push -u origin master
    | `MONGODB_URI` | your Atlas connection string |
    | `MONGODB_DB` | `bitbasket` |
    | `JWT_SECRET` | a **new** long random string (not the local one) |
-   | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | your Brevo settings |
+   | `BREVO_API_KEY` | Brevo → SMTP & API → **API Keys** → Generate (starts `xkeysib-`). Render's free plan blocks SMTP ports, so use this instead of `SMTP_*` |
+   | `MAIL_FROM` | your verified Brevo sender, e.g. `BIT-Basket <you@gmail.com>` |
    | `PAYMENT_MODE` | `simulated` (or `off` for cash only) |
 
    Don't set `OTP_DEV_CODE` in production.
@@ -57,7 +58,7 @@ The free Render plan sleeps after 15 minutes without traffic; the first request 
 ## 4. Check the outside services
 
 - **MongoDB Atlas → Network Access:** `0.0.0.0/0` must be there (Render's IP address changes).
-- **Brevo → Security → Authorized IPs:** keep blocking **off** for SMTP (same reason).
+- **Brevo → Security → Authorized IPs:** keep blocking **off** for both API and SMTP (Render's IP changes).
 - **Brevo sender:** for reliable delivery to `@bitmesra.ac.in`, add your own domain in Brevo and use it in `MAIL_FROM`.
 
 ## Local development

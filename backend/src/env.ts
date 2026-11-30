@@ -17,6 +17,12 @@ export const env = {
   /** e.g. "@bitmesra.ac.in". Empty = any email can log in as a student. */
   studentEmailDomain: process.env.STUDENT_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
   payments: (process.env.PAYMENT_MODE === "off" ? "off" : "simulated") as "simulated" | "off",
+  /**
+   * Brevo HTTPS API key ("xkeysib-…"). Takes priority over SMTP; use it where SMTP ports are
+   * blocked (Render's free plan). Needs MAIL_FROM.
+   */
+  brevoApiKey: process.env.BREVO_API_KEY?.trim() || undefined,
+  mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || "BIT Basket <no-reply@localhost>",
   /** Set SMTP_HOST (and friends) to email login codes. Without it, codes only go to the server log. */
   smtp: process.env.SMTP_HOST ? {
     host: process.env.SMTP_HOST,
