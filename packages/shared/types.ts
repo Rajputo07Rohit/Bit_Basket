@@ -1,0 +1,111 @@
+export type DeptSlug = "print" | "stationery" | "hostel" | "food";
+export type OrderStatus =
+  | "payment_pending" | "placed" | "accepted" | "preparing"
+  | "ready" | "out_for_delivery" | "delivered" | "cancelled";
+export type PaymentMode = "upi" | "card" | "cod";
+export type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
+
+export interface Department {
+  id: string; slug: DeptSlug; name: string; icon: string;
+  isOpen: boolean; opensAt: string; closesAt: string; etaMinutes: number;
+  deliveryFee: number;
+}
+
+export interface Product {
+  id: string; slug: string; name: string; departmentId: string;
+  price: number; mrp: number; stock: number; lowStockAt: number;
+  unit: string; image: string; tags: string[]; isActive: boolean;
+}
+
+export interface OrderItem { productId: string; name: string; price: number; qty: number; }
+
+export interface Order {
+  id: string; orderNo: string; groupId: string; userId: string;
+  departmentId: string; items: OrderItem[]; subtotal: number;
+  deliveryFee: number; total: number; paymentMode: PaymentMode;
+  paymentStatus: PaymentStatus; status: OrderStatus;
+  statusHistory: { status: OrderStatus; at: string }[];
+  address: { hostel: string; room: string }; slot: string; createdAt: string;
+  assignedTo?: string;
+  /** Filled in by the backend for staff screens. */
+  customer?: { name: string; phone: string; email: string };
+}
+
+export interface User {
+  id: string; email: string; name: string; rollNo: string;
+  hostel: string; room: string; phone: string;
+  codBlocked?: boolean;
+  /** Admin list only: non-cancelled orders and their total (paise). */
+  orderCount?: number; totalSpent?: number;
+}
+
+export type StaffRole = "super_admin" | "manager" | "dept_staff" | "delivery";
+
+export interface Staff {
+  id: string; name: string; email: string; role: StaffRole;
+  departmentIds: string[]; phone: string; isActive: boolean;
+}
+
+export interface PrintOptions {
+  color: "bw" | "color"; sides: "single" | "double";
+  copies: number; binding: "none" | "spiral" | "staple";
+}
+
+export interface PrintJob {
+  id: string; orderId: string; userId: string; fileName: string; pages: number;
+  options: PrintOptions; price: number;
+  status: "queued" | "printing" | "printed"; createdAt: string;
+  /** Uploaded PDF (real backend only); removed after delivery or cancellation. */
+  fileId?: string;
+  /** Admin list only. */
+  orderNo?: string; orderStatus?: OrderStatus;
+}
+
+export interface StockMovement {
+  id: string; productId: string; change: number;
+  reason: "restock" | "damaged" | "correction" | "order"; by: string; at: string;
+}
+
+export interface AuditEntry {
+  id: string; at: string; who: string; action: string;
+  entity: string; before?: unknown; after?: unknown;
+}
+
+export interface Settings {
+  deliveryFee: number; minOrder: number; codLimit: number; announcement: string;
+  /** Read-only, from the server: false when no online payment gateway is available. */
+  onlinePayments?: boolean;
+}
+
+export interface DayStat {
+  date: string; // YYYY-MM-DD
+  byDept: Record<DeptSlug, { revenue: number; orders: number }>;
+}
+
+export interface DashboardStats {
+  revenue: number; orders: number; pending: number; aov: number;
+  change: { revenue: number; orders: number; pending: number; aov: number };
+  revenueByDept: { date: string; print: number; stationery: number; hostel: number; food: number }[];
+  lowStock: Product[];
+  recentOrders: Order[];
+}
+
+export interface PrintLineInfo extends PrintOptions {
+  fileName: string; pages: number;
+  /** Id of the uploaded PDF (real backend only). */
+  fileId?: string;
+}
+
+/** A cart line. Print jobs carry `print` and a productId starting with "print-". */
+export interface CartLine {
+  productId: string; name: string; price: number; deptId: string; qty: number;
+  slug?: string; print?: PrintLineInfo;
+}
+
+export interface CreateOrderInput {
+  userId: string;
+  lines: CartLine[];
+  address: { hostel: string; room: string };
+  slot: string;
+  paymentMode: PaymentMode;
+}

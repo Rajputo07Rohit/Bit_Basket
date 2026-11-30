@@ -1,0 +1,212 @@
+import express, { Router, type Request } from "express";
+import { ObjectId } from "mongodb";
+import { z } from "zod";
+import type { Order, PrintJob, Staff } from "@bit/shared/types";
+import { MAX_PRINT_FILE_MB, PRINT_DEPT_ID } from "@bit/shared/print";
+import { deptScope, requireRole, requireStudent, ROLES } from "../auth";
+import { audit, type Ctx } from "../context";
+import { out, type Collections } from "../db";
+import { badRequest, forbidden, HttpError, notFound, parse } from "../http";
+import { applyStatus, cancelByStudent, confirmPayment, placeOrders } from "../orders";
+import { countPdfPages } from "../pdf";
+
+const STATUSES = ["payment_pending", "placed", "accepted", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"] as const;
+const listQuery = z.object({
+  status: z.string().optional().transform(s => s?.split(",").filter(Boolean)).pipe(z.array(z.enum(STATUSES)).optional()),
+  dept: z.string().optional(),
+  q: z.string().optional(),
+  userId: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(500),
+});
+
+/** Which orders a staff member may see at all. */
+function scopeFilter(s: Staff): Record<string, unknown> {
+  if (s.role === "delivery") return { assignedTo: s.id };
+  const scope = deptScope(s);
+  return scope ? { departmentId: { $in: scope } } : {};
+}
+
+function requireStaffRole(req: Request, roles: readonly Staff["role"][]) {
+  if (!req.staff) throw new HttpError(401, "Please log in");
+  if (!roles.includes(req.staff.role)) throw forbidden();
+}
+
+/** Adds customer name/phone so staff can contact them without access to the Students page. */
+async function withCustomer(c: Collections, orders: Order[]) {
+  const ids = [...new Set(orders.map(o => o.userId))];
+  const users = await c.users.find({ _id: { $in: ids } }, { projection: { name: 1, phone: 1, email: 1 } }).toArray();
+  const byId = new Map(users.map(u => [u._id, { name: u.name, phone: u.phone, email: u.email }]));
+  return orders.map(o => ({ ...o, customer: byId.get(o.userId) }));
+}
+
+const createBody = z.object({
+  lines: z.array(z.object({
+    productId: z.string().min(1).max(100), name: z.string().max(300).default(""), price: z.number().optional(),
+    deptId: z.string().max(40), qty: z.number(), slug: z.string().optional(),
+    print: z.object({
+      fileName: z.string().max(300), pages: z.number(), fileId: z.string().max(40).optional(),
+      color: z.enum(["bw", "color"]), sides: z.enum(["single", "double"]), copies: z.number(), binding: z.enum(["none", "spiral", "staple"]),
+    }).optional(),
+  })).min(1, "Your cart is empty").max(100),
+  address: z.object({ hostel: z.string().trim().min(1, "Pick your hostel").max(60), room: z.string().trim().min(1, "Enter your room").max(20) }),
+  slot: z.string().regex(/^\d{2}:\d{2}–\d{2}:\d{2}$/, "Pick a delivery slot"),
+  paymentMode: z.enum(["upi", "card", "cod"]),
+});
+
+export function orderRoutes({ c, config }: Ctx) {
+  const r = Router();
+
+  /** Students see their own orders; staff see orders in their scope. */
+  async function loadVisible(req: Request, id: string) {
+    const filter = req.student ? { userId: req.student.id } : scopeFilter(req.staff!);
+    const doc = await c.orders.findOne({ _id: id, ...filter });
+    if (!doc) throw notFound("Order");
+    return out(doc) as Order;
+  }
+
+  // ── Students
+  r.get("/me/orders", requireStudent, async (req, res) => {
+    const docs = await c.orders.find({ userId: req.student!.id }).sort({ createdAt: -1 }).limit(200).toArray();
+    res.json(docs.map(d => out(d) as Order));
+  });
+
+  r.post("/orders", requireStudent, async (req, res) => {
+    const input = parse(createBody, req.body);
+    const orders = await placeOrders(c, req.student!.id, input as never);
+    res.status(201).json(orders);
+  });
+
+  r.post("/payments/:groupId/confirm", requireStudent, async (req, res) => {
+    const { fail } = parse(z.object({ fail: z.boolean().optional() }), req.body ?? {});
+    if (config.payments !== "simulated") throw new HttpError(501, "Online payment isn't set up yet. Please choose cash on delivery.");
+    // Simulated gateway: a short pause like a real UPI confirmation.
+    await new Promise(r => setTimeout(r, config.paymentDelayMs ?? 1500));
+    res.json(await confirmPayment(c, req.student!.id, req.params.groupId as string, !!fail));
+  });
+
+  r.get("/orders/group/:groupId", async (req, res) => {
+    if (!req.student && !req.staff) throw new HttpError(401, "Please log in");
+    const filter = req.student ? { userId: req.student.id } : scopeFilter(req.staff!);
+    const docs = await c.orders.find({ groupId: req.params.groupId as string, ...filter }).sort({ orderNo: 1 }).toArray();
+    if (!docs.length) throw notFound("Order");
+    res.json(docs.map(d => out(d) as Order));
+  });
+
+  /** Students upload the PDF first; the order then refers to it by fileId. */
+  r.post("/print-files", requireStudent, express.raw({ type: "application/pdf", limit: `${MAX_PRINT_FILE_MB}mb` }), async (req, res) => {
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || !body.length) throw badRequest("Upload a PDF file");
+    const pages = countPdfPages(body);
+    if (pages < 0) throw badRequest("This doesn't look like a PDF file");
+    const raw = String(req.headers["x-file-name"] ?? "document.pdf");
+    let fileName = "document.pdf";
+    try { fileName = decodeURIComponent(raw); } catch { /* keep default */ }
+    fileName = fileName.replace(/[\\/\r\n"]/g, "_").slice(0, 200) || "document.pdf";
+    const upload = c.printFiles.openUploadStream(fileName, { metadata: { userId: req.student!.id, pages, contentType: "application/pdf" } });
+    await new Promise<void>((resolve, reject) => upload.on("finish", () => resolve()).on("error", reject).end(body));
+    res.status(201).json({ fileId: upload.id.toString(), pages });
+  });
+
+  // ── Staff
+  r.get("/orders", requireRole(ROLES.ALL), async (req, res) => {
+    const q = parse(listQuery, req.query);
+    const filter: Record<string, unknown> = { ...scopeFilter(req.staff!) };
+    if (q.status?.length) filter.status = { $in: q.status };
+    if (q.dept) {
+      if (filter.departmentId && !deptScope(req.staff!)!.includes(q.dept)) filter.departmentId = "__none__";
+      else filter.departmentId = q.dept;
+    }
+    if (q.userId) filter.userId = q.userId;
+    const needle = q.q?.trim();
+    if (needle) filter.orderNo = { $regex: needle.replace(/[^a-z0-9]/gi, ""), $options: "i" };
+    const docs = await c.orders.find(filter).sort({ createdAt: -1 }).limit(q.limit).toArray();
+    res.json(await withCustomer(c, docs.map(d => out(d) as Order)));
+  });
+
+  r.get("/orders/:id", async (req, res) => {
+    if (req.student) return res.json(await loadVisible(req, req.params.id as string));
+    requireStaffRole(req, ROLES.ALL);
+    const [o] = await withCustomer(c, [await loadVisible(req, req.params.id as string)]);
+    res.json(o);
+  });
+
+  r.patch("/orders/:id/status", async (req, res) => {
+    const { status } = parse(z.object({ status: z.enum(STATUSES) }), req.body);
+    if (req.student) {
+      if (status !== "cancelled") throw forbidden("You can only cancel your order");
+      const o = await loadVisible(req, req.params.id as string);
+      return res.json(await cancelByStudent(c, o, req.student.name));
+    }
+    requireStaffRole(req, ROLES.ALL);
+    const o = await loadVisible(req, req.params.id as string);
+    // Delivery staff can only pick up and hand over their own orders.
+    if (req.staff!.role === "delivery" && !["out_for_delivery", "delivered"].includes(status)) {
+      throw forbidden("Delivery staff can only mark orders picked up or delivered");
+    }
+    const after = await applyStatus(c, o, status, req.staff!.name);
+    await audit(c, req.staff, "order.status", o.orderNo, { status: o.status }, { status });
+    res.json((await withCustomer(c, [after]))[0]);
+  });
+
+  r.post("/orders/:id/refund", requireRole(ROLES.MGMT), async (req, res) => {
+    const o = await loadVisible(req, req.params.id as string);
+    if (o.paymentStatus !== "paid") throw badRequest("Only paid orders can be refunded");
+    if (o.paymentMode === "cod" && o.status !== "delivered") throw badRequest("Cash orders can only be refunded after delivery");
+    const after = await c.orders.findOneAndUpdate({ _id: o.id, paymentStatus: "paid" }, { $set: { paymentStatus: "refunded" } }, { returnDocument: "after" });
+    if (!after) throw badRequest("Someone else just updated this order, please refresh");
+    await audit(c, req.staff, "payment.refund", o.orderNo, { paymentStatus: "paid" }, { paymentStatus: "refunded" });
+    res.json((await withCustomer(c, [out(after) as Order]))[0]);
+  });
+
+  r.post("/orders/:id/assign", requireRole(ROLES.OPS), async (req, res) => {
+    const { staffId } = parse(z.object({ staffId: z.string().min(1) }), req.body);
+    const o = await loadVisible(req, req.params.id as string);
+    if (["delivered", "cancelled", "payment_pending"].includes(o.status)) throw badRequest(`Can't assign an order that is ${o.status.replace(/_/g, " ")}`);
+    const rider = await c.staff.findOne({ _id: staffId, role: "delivery", isActive: true });
+    if (!rider) throw badRequest("Pick an active delivery person");
+    await c.orders.updateOne({ _id: o.id }, { $set: { assignedTo: staffId } });
+    let after: Order = { ...o, assignedTo: staffId };
+    if (o.status === "ready") after = await applyStatus(c, after, "out_for_delivery", req.staff!.name);
+    await audit(c, req.staff, "delivery.assign", o.orderNo, { assignedTo: o.assignedTo ?? null }, { assignedTo: rider.name });
+    res.json((await withCustomer(c, [after]))[0]);
+  });
+
+  // ── Print jobs (belong to the Print department)
+  const printAccess = (s: Staff) => { if (deptScope(s) && !deptScope(s)!.includes(PRINT_DEPT_ID)) throw forbidden("Print jobs belong to the Print department"); };
+
+  r.get("/print-jobs", requireRole(ROLES.OPS), async (req, res) => {
+    printAccess(req.staff!);
+    const jobs = await c.printJobs.find().sort({ createdAt: -1 }).limit(500).toArray();
+    const orders = await c.orders.find({ _id: { $in: jobs.map(j => j.orderId) } }, { projection: { orderNo: 1, status: 1 } }).toArray();
+    const byId = new Map(orders.map(o => [o._id, o]));
+    res.json(jobs.map(j => ({ ...out(j), orderNo: byId.get(j.orderId)?.orderNo, orderStatus: byId.get(j.orderId)?.status })));
+  });
+
+  /** The student's PDF, while the order is open (deleted after delivery or cancellation). */
+  r.get("/print-jobs/:id/file", requireRole(ROLES.OPS), async (req, res) => {
+    printAccess(req.staff!);
+    const j = await c.printJobs.findOne({ _id: req.params.id as string }) as (PrintJob & { _id: string }) | null;
+    if (!j) throw notFound("Print job");
+    const file = j.fileId && ObjectId.isValid(j.fileId) ? await c.printFileDocs.findOne({ _id: new ObjectId(j.fileId) }) : null;
+    if (!file) throw new HttpError(410, "The file is no longer available (it's deleted after delivery or cancellation)");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Length", String(file.length));
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+    await new Promise<void>((resolve, reject) => c.printFiles.openDownloadStream(file._id).on("error", reject).on("end", () => resolve()).pipe(res));
+  });
+
+  const PRINT_FLOW: PrintJob["status"][] = ["queued", "printing", "printed"];
+  r.patch("/print-jobs/:id", requireRole(ROLES.OPS), async (req, res) => {
+    printAccess(req.staff!);
+    const { status } = parse(z.object({ status: z.enum(["queued", "printing", "printed"]) }), req.body);
+    const j = await c.printJobs.findOne({ _id: req.params.id as string });
+    if (!j) throw notFound("Print job");
+    if (PRINT_FLOW.indexOf(status) <= PRINT_FLOW.indexOf(j.status)) throw badRequest(`Job is already ${j.status}`);
+    const after = await c.printJobs.findOneAndUpdate({ _id: j._id }, { $set: { status } }, { returnDocument: "after" });
+    await audit(c, req.staff, "print.status", j.fileName, { status: j.status }, { status });
+    res.json(out(after!));
+  });
+
+  return r;
+}
+

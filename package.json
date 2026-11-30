@@ -1,0 +1,17 @@
+{
+  "name": "bit-basket",
+  "private": true,
+  "packageManager": "pnpm@11.28.0",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --parallel --filter customer --filter admin --filter backend dev",
+    "dev:backend": "pnpm --filter backend dev",
+    "dev:customer": "pnpm --filter customer dev",
+    "dev:admin": "pnpm --filter admin dev",
+    "build": "pnpm --filter customer --filter admin build",
+    "build:site": "node scripts/build-site.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter backend test",
+    "seed": "pnpm --filter backend seed"
+  }
+}

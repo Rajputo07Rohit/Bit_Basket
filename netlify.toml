@@ -1,0 +1,21 @@
+# One Netlify site for both apps: the shop at /, the admin app at /admin.
+# In Netlify → Site configuration → Environment variables, set API_ORIGIN to your backend's URL.
+[build]
+  command = "pnpm build:site"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PNPM_VERSION = "11.28.0"
+
+# The admin app must never be shown inside another site's frame.
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "same-origin"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
