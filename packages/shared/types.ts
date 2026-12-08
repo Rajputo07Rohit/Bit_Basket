@@ -25,7 +25,10 @@ export interface Order {
   deliveryFee: number; total: number; paymentMode: PaymentMode;
   paymentStatus: PaymentStatus; status: OrderStatus;
   statusHistory: { status: OrderStatus; at: string }[];
-  address: { hostel: string; room: string }; slot: string; createdAt: string;
+  address: { hostel: string; room: string };
+  /** Only on older orders; checkout no longer asks for a delivery slot. */
+  slot?: string;
+  createdAt: string;
   assignedTo?: string;
   /** Filled in by the backend for staff screens. */
   customer?: { name: string; phone: string; email: string };
@@ -48,8 +51,11 @@ export interface Staff {
 
 export interface PrintOptions {
   color: "bw" | "color"; sides: "single" | "double";
-  copies: number; binding: "none" | "spiral" | "staple";
+  copies: number; binding: PrintBinding;
 }
+
+/** "none" means loose sheets. */
+export type PrintBinding = "none" | "staple" | "tape" | "spiral";
 
 export interface PrintJob {
   id: string; orderId: string; userId: string; fileName: string; pages: number;
@@ -76,6 +82,29 @@ export interface Settings {
   /** Read-only, from the server: false when no online payment gateway is available. */
   onlinePayments?: boolean;
 }
+
+/** Uploaded print PDFs, grouped by whether they're still needed. */
+export type StorageGroup = "unordered" | "queued" | "printed" | "finished";
+
+/** Database usage for the admin Storage page. Sizes are in bytes. */
+export interface StorageReport {
+  /** Data plus indexes, which is what the free MongoDB plan counts. */
+  usedBytes: number;
+  limitBytes: number;
+  /** New print uploads are refused above this, so orders and logins keep working. */
+  pauseUploadsAtBytes: number;
+  printFiles: {
+    count: number;
+    /** Space taken in the database (after compression). */
+    storedBytes: number;
+    /** What the files would take uncompressed. */
+    originalBytes: number;
+    groups: Record<StorageGroup, { count: number; bytes: number }>;
+  };
+  /** What "Free up space" would delete right now. */
+  removable: { count: number; bytes: number };
+}
+export interface StorageCleanup { deleted: number; freedBytes: number }
 
 export interface DayStat {
   date: string; // YYYY-MM-DD
@@ -106,6 +135,5 @@ export interface CreateOrderInput {
   userId: string;
   lines: CartLine[];
   address: { hostel: string; room: string };
-  slot: string;
   paymentMode: PaymentMode;
 }

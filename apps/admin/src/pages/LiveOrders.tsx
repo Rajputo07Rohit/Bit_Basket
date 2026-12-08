@@ -117,7 +117,7 @@ function OrderCard({ order: o, dept }: { order: Order; dept?: Parameters<typeof 
         {o.paymentMode === "cod" && <Badge tone="warning">COD</Badge>}
       </div>
       <p className="mt-2 line-clamp-2 text-xs text-muted">{o.items.map(i => `${i.qty}× ${i.name}`).join(", ")}</p>
-      <p className="mt-1 text-xs text-muted">{o.address.hostel}, room {o.address.room} · slot {o.slot}</p>
+      <p className="mt-1 text-xs text-muted">{o.address.hostel}, room {o.address.room}{o.slot && ` · slot ${o.slot}`}</p>
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
         <span className={cn("flex items-center gap-1 text-xs whitespace-nowrap", late ? "font-semibold text-danger" : "text-muted")}>
           <Clock className="size-3" /> {timeAgo(o.statusHistory.at(-1)?.at ?? o.createdAt)}

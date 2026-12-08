@@ -13,6 +13,8 @@ export const env = {
   testDbName: process.env.MONGODB_TEST_DB || "bitbasket_test",
   jwtSecret: required("JWT_SECRET"),
   port: Number(process.env.PORT) || 4000,
+  /** Database size limit in MB; 512 on MongoDB Atlas's free plan. */
+  storageLimitMb: Number(process.env.STORAGE_LIMIT_MB) || undefined,
   otpDevCode: process.env.OTP_DEV_CODE || undefined,
   /** e.g. "@bitmesra.ac.in". Empty = any email can log in as a student. */
   studentEmailDomain: process.env.STUDENT_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,

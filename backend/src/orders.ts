@@ -5,7 +5,7 @@
  */
 import type { CreateOrderInput, Order, OrderStatus, PaymentMode, Settings, StockMovement } from "@bit/shared/types";
 import { CANCELLABLE, isService, STATUS_FLOW } from "@bit/shared/constants";
-import { computePrintPrice, describePrint, MAX_PRINT_COPIES, MAX_PRINT_PAGES, PRINT_DEPT_ID } from "@bit/shared/print";
+import { computePrintPrice, describePrint, MAX_PRINT_COPIES, MAX_PRINT_PAGES, PRINT_BINDINGS, PRINT_DEPT_ID } from "@bit/shared/print";
 import { ObjectId } from "mongodb";
 import { newId, out, type Collections } from "./db";
 import { badRequest, HttpError, nowIso } from "./http";
@@ -124,7 +124,7 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
       const { fileName, pages, fileId, ...opts } = line.print;
       if (!Number.isInteger(pages) || pages < 1 || pages > MAX_PRINT_PAGES) throw badRequest("Page count looks wrong, please check the file");
       if (!Number.isInteger(opts.copies) || opts.copies < 1 || opts.copies > MAX_PRINT_COPIES) throw badRequest("Number of copies looks wrong");
-      if (!["bw", "color"].includes(opts.color) || !["single", "double"].includes(opts.sides) || !["none", "spiral", "staple"].includes(opts.binding)) {
+      if (!["bw", "color"].includes(opts.color) || !["single", "double"].includes(opts.sides) || !PRINT_BINDINGS.includes(opts.binding)) {
         throw badRequest("Print options look wrong");
       }
       if (!fileId) throw badRequest(`Please upload ${fileName} again`);
@@ -183,7 +183,7 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
         subtotal, deliveryFee, total: subtotal + deliveryFee,
         paymentMode: input.paymentMode as PaymentMode, paymentStatus: "pending",
         status, statusHistory: [{ status, at: now }],
-        address: { hostel: input.address.hostel, room: input.address.room }, slot: input.slot, createdAt: now,
+        address: { hostel: input.address.hostel, room: input.address.room }, createdAt: now,
       };
     });
     await c.orders.insertMany(orders.map(({ id, ...o }) => ({ _id: id, ...o })));

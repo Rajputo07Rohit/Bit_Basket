@@ -18,6 +18,8 @@ export interface Config {
   payments?: "simulated" | "off";
   /** Pause before the simulated gateway answers (tests set 0). */
   paymentDelayMs?: number;
+  /** Database size limit in MB (512 on the free MongoDB plan). Print uploads pause near it. */
+  storageLimitMb?: number;
 }
 
 export interface Ctx { c: Collections; config: Config }

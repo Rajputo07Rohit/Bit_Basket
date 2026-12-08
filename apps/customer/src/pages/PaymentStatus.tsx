@@ -74,7 +74,7 @@ export default function PaymentStatus() {
                       <span className="text-2xl">{d ? DEPT_EMOJI[d.slug] : "📦"}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-bold">{d?.name} · #{o.orderNo}</span>
-                        <span className="block text-xs text-muted">{o.items.length} item{o.items.length > 1 ? "s" : ""} · arriving {o.slot}</span>
+                        <span className="block text-xs text-muted">{o.items.length} item{o.items.length > 1 ? "s" : ""}{o.slot && ` · arriving ${o.slot}`}</span>
                       </span>
                       <span className="text-sm font-semibold text-brand">Track</span>
                     </Link>

@@ -7,7 +7,8 @@ import { Button, Card, Input } from "@bit/ui";
 import { useDeptMap } from "../hooks/useDepartments";
 import { useCart } from "../features/cart/cartStore";
 import { FileDrop } from "../features/print/FileDrop";
-import { PrintOptions } from "../features/print/PrintOptions";
+import { CopiesStepper, PrintOptions } from "../features/print/PrintOptions";
+import { BindingDialog } from "../features/print/BindingDialog";
 import { PriceSummary } from "../features/print/PriceSummary";
 import { countPdfPages } from "../features/print/pdfPages";
 import { ClosedBanner } from "../features/catalog/ClosedBanner";
@@ -24,13 +25,14 @@ export default function Print() {
   const [reading, setReading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [opts, setOpts] = useState<Opts>(DEFAULTS);
+  const [askBinding, setAskBinding] = useState(false);
   const closed = dept ? !dept.isOpen : false;
   const total = computePrintPrice(pages, opts).total;
   const ready = !!file && pages >= 1 && pages <= MAX_PRINT_PAGES && !closed;
 
   const pick = async (f: File) => {
     if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") return toast.error("Please choose a PDF file");
-    if (f.size > MAX_PRINT_FILE_MB * 1024 * 1024) return toast.error(`File is over ${MAX_PRINT_FILE_MB} MB`);
+    if (f.size > MAX_PRINT_FILE_MB * 1024 * 1024) return toast.error(`File is over ${MAX_PRINT_FILE_MB} MB. Try saving it as a smaller PDF (e.g. "Reduce file size" in your PDF app) first.`);
     setFile(f); setReading(true); setPages(0);
     try {
       const n = await countPdfPages(f);
@@ -57,6 +59,7 @@ export default function Print() {
         name: `${file.name} · ${describePrint(pages, opts)}`,
         print: { fileName: file.name, pages, fileId, ...opts },
       });
+      setAskBinding(false);
       toast.success("Print job added to cart");
       navigate("/cart");
     } catch (e) {
@@ -87,24 +90,32 @@ export default function Print() {
           </Card>
 
           <Card>
-            <h2 className="mb-4 text-base font-bold">2 · Choose options</h2>
+            <h2 className="mb-4 text-base font-bold">2 · B&amp;W or colour</h2>
             <PrintOptions value={opts} onChange={setOpts} />
+          </Card>
+
+          <Card>
+            <h2 className="mb-4 text-base font-bold">3 · Number of copies</h2>
+            <CopiesStepper value={opts.copies} onChange={copies => setOpts({ ...opts, copies })} />
           </Card>
         </div>
 
         <Card className="lg:sticky lg:top-24">
-          <h2 className="mb-3 text-base font-bold">3 · Review</h2>
+          <h2 className="mb-3 text-base font-bold">4 · Review</h2>
           <PriceSummary pages={pages} options={opts} />
-          <Button className="mt-4 hidden w-full lg:flex" disabled={!ready} loading={uploading} onClick={addToCart}>Add to cart <ArrowRight className="size-4" /></Button>
+          <Button className="mt-4 hidden w-full lg:flex" disabled={!ready} onClick={() => setAskBinding(true)}>Continue <ArrowRight className="size-4" /></Button>
           <p className="mt-3 flex items-start gap-2 text-xs text-muted"><ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-brand" /> Your file is only used for this print and deleted after delivery.</p>
         </Card>
       </div>
+
+      <BindingDialog open={askBinding} onOpenChange={o => !uploading && setAskBinding(o)} pages={pages} options={opts}
+        onChange={binding => setOpts({ ...opts, binding })} onConfirm={addToCart} loading={uploading} />
 
       {/* Sticky action bar on phones and tablets */}
       <div className="fixed inset-x-0 bottom-[4.5rem] z-20 border-t border-line/70 bg-card/95 px-4 py-3 backdrop-blur-lg md:bottom-0 lg:hidden">
         <div className="mx-auto flex max-w-xl items-center gap-3">
           <div className="shrink-0"><p className="text-[11px] text-muted">Total</p><p className="font-display text-lg font-extrabold tabular-nums">{formatPrice(total)}</p></div>
-          <Button className="flex-1" disabled={!ready} loading={uploading} onClick={addToCart}>{file ? "Add to cart" : "Upload a PDF first"} {file && <ArrowRight className="size-4" />}</Button>
+          <Button className="flex-1" disabled={!ready} onClick={() => setAskBinding(true)}>{file ? "Continue" : "Upload a PDF first"} {file && <ArrowRight className="size-4" />}</Button>
         </div>
       </div>
     </div>

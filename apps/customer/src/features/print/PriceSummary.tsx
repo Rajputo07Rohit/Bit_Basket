@@ -1,10 +1,10 @@
-import { computePrintPrice, formatPrice, type PrintOptions } from "@bit/shared";
+import { BINDING_LABEL, computePrintPrice, formatPrice, type PrintOptions } from "@bit/shared";
 
 export function PriceSummary({ pages, options }: { pages: number; options: PrintOptions }) {
   const p = computePrintPrice(pages, options);
   const rows: [string, string][] = [
     [`Printing · ${pages || 0} pg × ${options.copies} × ${formatPrice(p.perPage)}`, formatPrice(p.printing)],
-    ...(p.binding ? [[`${options.binding === "spiral" ? "Spiral" : "Staple"} binding × ${options.copies}`, formatPrice(p.binding)] as [string, string]] : []),
+    ...(p.binding ? [[`${BINDING_LABEL[options.binding]} × ${options.copies}`, formatPrice(p.binding)] as [string, string]] : []),
   ];
   return (
     <div className="flex flex-col gap-2 text-sm">

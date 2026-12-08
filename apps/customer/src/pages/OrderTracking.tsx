@@ -39,7 +39,7 @@ export default function OrderTracking() {
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-muted uppercase">{dept?.name}</p>
             <p className="font-display text-xl font-extrabold">
-              {o.status === "delivered" ? "Delivered 🎉" : o.status === "cancelled" ? "Order cancelled" : o.status === "payment_pending" ? "Waiting for payment" : `Arriving ${o.slot}`}
+              {o.status === "delivered" ? "Delivered 🎉" : o.status === "cancelled" ? "Order cancelled" : o.status === "payment_pending" ? "Waiting for payment" : o.slot ? `Arriving ${o.slot}` : "Arriving soon"}
             </p>
             {!finished && o.status !== "payment_pending" && <p className="text-xs text-muted">{ORDER_STATUS[o.status].label} · updates automatically</p>}
           </div>
@@ -79,7 +79,7 @@ export default function OrderTracking() {
           </Card>
           <Card className="flex flex-col gap-2.5 text-sm">
             <p className="flex items-center gap-2"><MapPin className="size-4 text-brand" /> {o.address.hostel}, Room {o.address.room}</p>
-            <p className="flex items-center gap-2"><Clock className="size-4 text-brand" /> Slot {o.slot}</p>
+            {o.slot && <p className="flex items-center gap-2"><Clock className="size-4 text-brand" /> Slot {o.slot}</p>}
             <p className="flex items-center gap-2"><CreditCard className="size-4 text-brand" /> {PAY_LABEL[o.paymentMode]} · <span className="capitalize">{o.paymentStatus}</span></p>
           </Card>
         </div>

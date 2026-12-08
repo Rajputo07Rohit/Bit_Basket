@@ -9,7 +9,6 @@ import { useCart } from "../features/cart/cartStore";
 import { useCartSummary } from "../features/cart/useCartSummary";
 import { BillDetails } from "../features/cart/BillDetails";
 import { AddressCard, type Address } from "../features/checkout/AddressCard";
-import { SlotPicker } from "../features/checkout/SlotPicker";
 import { PaymentOptions } from "../features/checkout/PaymentOptions";
 import { useCreateOrder } from "../hooks/useOrders";
 import { useSettings } from "../hooks/useSettings";
@@ -22,7 +21,6 @@ export default function Checkout() {
   const s = useCartSummary();
   const create = useCreateOrder();
   const [address, setAddress] = useState<Address>({ hostel: user.hostel, room: user.room });
-  const [slot, setSlot] = useState("");
   const [mode, setMode] = useState<PaymentMode>("upi");
   const [simulateFail, setSimulateFail] = useState(false);
   const settings = useSettings().data;
@@ -42,7 +40,7 @@ export default function Checkout() {
   const cantPay = onlineOff && !!codReason;
 
   const place = () => create.mutate(
-    { userId: user.id, lines: s.lines, address, slot, paymentMode: payMode },
+    { userId: user.id, lines: s.lines, address, paymentMode: payMode },
     {
       onSuccess: orders => {
         clear();
@@ -63,10 +61,6 @@ export default function Checkout() {
           <Card>
             <h2 className="mb-3 text-base font-bold">Deliver to</h2>
             <AddressCard value={address} onChange={setAddress} name={user.name} phone={user.phone} />
-          </Card>
-          <Card>
-            <h2 className="mb-3 text-base font-bold">Delivery slot</h2>
-            <SlotPicker value={slot} onChange={setSlot} />
           </Card>
           <Card>
             <h2 className="mb-3 text-base font-bold">Pay with</h2>
@@ -90,14 +84,14 @@ export default function Checkout() {
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> {create.error.message}. Your cart is safe, tap to try again.
             </p>
           )}
-          <Button className="mt-4 hidden w-full md:flex" disabled={!slot || s.loading || belowMin || cantPay} loading={create.isPending} onClick={place}>{placeLabel}</Button>
+          <Button className="mt-4 hidden w-full md:flex" disabled={s.loading || belowMin || cantPay} loading={create.isPending} onClick={place}>{placeLabel}</Button>
           <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-muted"><Lock className="size-3" /> Secure checkout · free cancellation before preparing</p>
         </Card>
       </div>
 
       <div className="fixed inset-x-0 bottom-[4.5rem] z-20 border-t border-line/70 bg-card/95 px-4 py-3 backdrop-blur-lg md:hidden">
         <div className="mx-auto max-w-xl">
-          <Button className="w-full" disabled={!slot || s.loading || belowMin || cantPay} loading={create.isPending} onClick={place}>{placeLabel}</Button>
+          <Button className="w-full" disabled={s.loading || belowMin || cantPay} loading={create.isPending} onClick={place}>{placeLabel}</Button>
         </div>
       </div>
     </div>

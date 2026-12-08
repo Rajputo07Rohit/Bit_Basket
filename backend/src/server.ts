@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { collections, connect, ensureIndexes } from "./db";
 import { env } from "./env";
 import { expireUnpaidOrders } from "./orders";
+import { sweepUnorderedFiles } from "./printFiles";
 import { createBrevoApiMailer, createOtpMailer } from "./mailer";
 
 const { client, db } = await connect(env.mongoUri, env.dbName).catch((e: Error) => {
@@ -33,7 +34,7 @@ if (mailer) {
 
 const app = createApp(c, {
   jwtSecret: env.jwtSecret, otpDevCode: env.otpDevCode, corsOrigins: env.corsOrigins, payments: env.payments,
-  studentEmailDomain: env.studentEmailDomain,
+  studentEmailDomain: env.studentEmailDomain, storageLimitMb: env.storageLimitMb,
   sendOtp: mailer?.sendOtp,
 });
 
@@ -41,6 +42,10 @@ const app = createApp(c, {
 const sweep = () => expireUnpaidOrders(c).then(n => { if (n) console.log(`Cancelled ${n} unpaid order(s) after the payment window`); }).catch(e => console.error("sweep failed", e));
 const sweeper = setInterval(sweep, 60_000);
 void sweep();
+// Delete print uploads that never became an order (abandoned carts).
+const fileSweep = () => sweepUnorderedFiles(c).then(n => { if (n) console.log(`Deleted ${n} print upload(s) that were never ordered`); }).catch(e => console.error("file sweep failed", e));
+const fileSweeper = setInterval(fileSweep, 10 * 60_000);
+void fileSweep();
 const server = app.listen(env.port, () => {
   console.log(`BitBasket API on http://localhost:${env.port} (database "${env.dbName}")`);
   console.log(env.studentEmailDomain ? `Students: only ${env.studentEmailDomain} emails can log in.` : "Students: any email can log in (STUDENT_EMAIL_DOMAIN is not set).");
@@ -48,6 +53,6 @@ const server = app.listen(env.port, () => {
   if (env.otpDevCode) console.log("OTP_DEV_CODE is set: every login code is that value. Remove it before real use.");
 });
 
-const shutdown = () => { clearInterval(sweeper); server.close(() => client.close().then(() => process.exit(0))); };
+const shutdown = () => { clearInterval(sweeper); clearInterval(fileSweeper); server.close(() => client.close().then(() => process.exit(0))); };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

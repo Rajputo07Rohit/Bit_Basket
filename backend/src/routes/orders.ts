@@ -9,6 +9,7 @@ import { out, type Collections } from "../db";
 import { badRequest, forbidden, HttpError, notFound, parse } from "../http";
 import { applyStatus, cancelByStudent, confirmPayment, placeOrders } from "../orders";
 import { countPdfPages } from "../pdf";
+import { readPrintFile, savePrintFile, sweepUnorderedFiles, uploadsPaused } from "../printFiles";
 
 const STATUSES = ["payment_pending", "placed", "accepted", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"] as const;
 const listQuery = z.object({
@@ -45,11 +46,10 @@ const createBody = z.object({
     deptId: z.string().max(40), qty: z.number(), slug: z.string().optional(),
     print: z.object({
       fileName: z.string().max(300), pages: z.number(), fileId: z.string().max(40).optional(),
-      color: z.enum(["bw", "color"]), sides: z.enum(["single", "double"]), copies: z.number(), binding: z.enum(["none", "spiral", "staple"]),
+      color: z.enum(["bw", "color"]), sides: z.enum(["single", "double"]), copies: z.number(), binding: z.enum(["none", "staple", "tape", "spiral"]),
     }).optional(),
   })).min(1, "Your cart is empty").max(100),
   address: z.object({ hostel: z.string().trim().min(1, "Pick your hostel").max(60), room: z.string().trim().min(1, "Enter your room").max(20) }),
-  slot: z.string().regex(/^\d{2}:\d{2}–\d{2}:\d{2}$/, "Pick a delivery slot"),
   paymentMode: z.enum(["upi", "card", "cod"]),
 });
 
@@ -93,19 +93,30 @@ export function orderRoutes({ c, config }: Ctx) {
   });
 
   /** Students upload the PDF first; the order then refers to it by fileId. */
-  r.post("/print-files", requireStudent, express.raw({ type: "application/pdf", limit: `${MAX_PRINT_FILE_MB}mb` }), async (req, res) => {
-    const body = req.body as Buffer;
-    if (!Buffer.isBuffer(body) || !body.length) throw badRequest("Upload a PDF file");
-    const pages = countPdfPages(body);
-    if (pages < 0) throw badRequest("This doesn't look like a PDF file");
-    const raw = String(req.headers["x-file-name"] ?? "document.pdf");
-    let fileName = "document.pdf";
-    try { fileName = decodeURIComponent(raw); } catch { /* keep default */ }
-    fileName = fileName.replace(/[\\/\r\n"]/g, "_").slice(0, 200) || "document.pdf";
-    const upload = c.printFiles.openUploadStream(fileName, { metadata: { userId: req.student!.id, pages, contentType: "application/pdf" } });
-    await new Promise<void>((resolve, reject) => upload.on("finish", () => resolve()).on("error", reject).end(body));
-    res.status(201).json({ fileId: upload.id.toString(), pages });
-  });
+  r.post("/print-files", requireStudent,
+    // Checked before reading the body, so a full database doesn't take in another 10 MB.
+    async (req, _res, next) => {
+      if (await uploadsPaused(c, Number(req.headers["content-length"]) || 0, config.storageLimitMb)) {
+        await sweepUnorderedFiles(c);
+        if (await uploadsPaused(c, Number(req.headers["content-length"]) || 0, config.storageLimitMb)) {
+          throw new HttpError(507, "Print uploads are paused for a while because storage is nearly full. Please try again later.");
+        }
+      }
+      next();
+    },
+    express.raw({ type: "application/pdf", limit: `${MAX_PRINT_FILE_MB}mb` }),
+    async (req, res) => {
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || !body.length) throw badRequest("Upload a PDF file");
+      const pages = countPdfPages(body);
+      if (pages < 0) throw badRequest("This doesn't look like a PDF file");
+      const raw = String(req.headers["x-file-name"] ?? "document.pdf");
+      let fileName = "document.pdf";
+      try { fileName = decodeURIComponent(raw); } catch { /* keep default */ }
+      fileName = fileName.replace(/[\\/\r\n"]/g, "_").slice(0, 200) || "document.pdf";
+      const { fileId } = await savePrintFile(c, req.student!.id, fileName, body, pages);
+      res.status(201).json({ fileId, pages });
+    });
 
   // ── Staff
   r.get("/orders", requireRole(ROLES.ALL), async (req, res) => {
@@ -188,11 +199,12 @@ export function orderRoutes({ c, config }: Ctx) {
     const j = await c.printJobs.findOne({ _id: req.params.id as string }) as (PrintJob & { _id: string }) | null;
     if (!j) throw notFound("Print job");
     const file = j.fileId && ObjectId.isValid(j.fileId) ? await c.printFileDocs.findOne({ _id: new ObjectId(j.fileId) }) : null;
-    if (!file) throw new HttpError(410, "The file is no longer available (it's deleted after delivery or cancellation)");
+    if (!file) throw new HttpError(410, "The file is no longer available (it's deleted after delivery, cancellation or a storage cleanup)");
+    const { stream, size } = readPrintFile(c, file);
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Length", String(file.length));
+    res.setHeader("Content-Length", String(size));
     res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
-    await new Promise<void>((resolve, reject) => c.printFiles.openDownloadStream(file._id).on("error", reject).on("end", () => resolve()).pipe(res));
+    await new Promise<void>((resolve, reject) => stream.on("error", reject).on("end", () => resolve()).pipe(res));
   });
 
   const PRINT_FLOW: PrintJob["status"][] = ["queued", "printing", "printed"];

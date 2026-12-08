@@ -2,7 +2,7 @@ import { db, save, audit } from "../mock/db";
 import { stats } from "../mock/stats";
 import type {
   CreateOrderInput, DashboardStats, Department, Order, OrderStatus, PrintJob,
-  Product, Settings, Staff, StockMovement, User,
+  Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
 } from "../types";
 import { ACTIVE_STATUSES, DEMO_OTP, isService } from "../constants";
 import { groupBy } from "../format";
@@ -78,7 +78,7 @@ function buildOrders(input: CreateOrderInput): Order[] {
       paymentMode: input.paymentMode, paymentStatus: "pending",
       status: pending ? "payment_pending" : "placed",
       statusHistory: [{ status: pending ? "payment_pending" : "placed", at: now }],
-      address: input.address, slot: input.slot, createdAt: now,
+      address: input.address, createdAt: now,
     };
   });
 
@@ -375,6 +375,17 @@ export const mockApi = {
   async getDashboard(date = ymd(new Date())) { await wait(); return out(buildStats(date)); },
   async getStats(_opts: { days?: number; to?: string } = {}) { await wait(); return out(stats); },
   async getAuditLog() { await wait(); return out(db.auditLog); },
+  /** The demo build keeps no files, so storage is always empty here. */
+  async getStorage(): Promise<StorageReport> {
+    await wait();
+    const none = { count: 0, bytes: 0 };
+    return {
+      usedBytes: 0, limitBytes: 512 * 1024 * 1024, pauseUploadsAtBytes: 435 * 1024 * 1024,
+      printFiles: { count: 0, storedBytes: 0, originalBytes: 0, groups: { unordered: none, queued: none, printed: none, finished: none } },
+      removable: none,
+    };
+  },
+  async cleanupStorage(): Promise<StorageCleanup> { await wait(); return { deleted: 0, freedBytes: 0 }; },
 };
 
 export type Api = typeof mockApi;

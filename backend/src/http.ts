@@ -22,6 +22,7 @@ export function parse<S extends z.ZodType>(schema: S, data: unknown): z.infer<S>
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
   if (err instanceof SyntaxError && "body" in err) return res.status(400).json({ error: "Invalid JSON body" });
+  if ((err as { type?: string }).type === "entity.too.large") return res.status(413).json({ error: "That file is too big" });
   if ((err as { code?: number }).code === 11000) return res.status(409).json({ error: "That value is already in use" });
   console.error(err);
   res.status(500).json({ error: "Something went wrong on the server" });

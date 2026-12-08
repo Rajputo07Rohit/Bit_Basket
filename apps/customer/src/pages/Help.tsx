@@ -7,7 +7,7 @@ const WHATSAPP = "919000000000";
 const SUPPORT_EMAIL = "support@bitbasket.in";
 
 const FAQ: [string, string][] = [
-  ["How long does delivery take?", "Most orders arrive in 20–30 minutes. Each department shows its delivery time, and you pick a slot at checkout."],
+  ["How long does delivery take?", "Most orders arrive in 20–30 minutes. Each department shows its delivery time."],
   ["Why did my order split into 2 deliveries?", "Items from different departments (say Print and Food) are packed at different counters, so each comes as its own delivery with its own small fee."],
   ["Can I cancel my order?", "Yes, free of charge until the shop starts preparing it. Open the order and tap Cancel. Paid orders are refunded to the same UPI or card in 3–5 days."],
   ["How do prints work?", "Upload a PDF on the Print page, choose B&W or colour, sides, copies and binding. We print and deliver it like any other order."],

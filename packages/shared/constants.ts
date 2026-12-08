@@ -53,7 +53,7 @@ export const CANCELLABLE: OrderStatus[] = ["payment_pending", "placed", "accepte
 export const PRINT_RATES = {
   bw: 200, color: 1000, // per page, single side
   doubleSideFactor: 0.8,
-  binding: { none: 0, staple: 500, spiral: 3000 },
+  binding: { none: 0, staple: 0, tape: 2000, spiral: 3000 },
 } as const;
 
 /** ₹99 Store: everything at or under this price (paise). */

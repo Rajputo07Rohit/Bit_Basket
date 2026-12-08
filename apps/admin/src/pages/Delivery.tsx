@@ -37,7 +37,7 @@ function DeliveryCard({ order: o, rider }: { order: Order; rider?: Staff }) {
         <StatusBadge status={o.status} />
       </div>
       <p className="text-base font-semibold">{o.address.hostel}, room {o.address.room}</p>
-      <p className="text-sm text-muted">Slot {o.slot} · {o.items.reduce((t, i) => t + i.qty, 0)} items · <DeptBadge dept={depts.get(o.departmentId)} /></p>
+      <p className="text-sm text-muted">{o.slot && `Slot ${o.slot} · `}{o.items.reduce((t, i) => t + i.qty, 0)} items · <DeptBadge dept={depts.get(o.departmentId)} /></p>
       {o.customer && (
         <p className="flex items-center gap-2 text-sm">{o.customer.name}
           {o.customer.phone && <a href={`tel:${o.customer.phone}`} className="inline-flex items-center gap-1 font-semibold text-brand"><Phone className="size-3.5" /> Call</a>}
@@ -110,7 +110,7 @@ function AssignCard({ order: o, riders }: { order: Order; riders: Staff[] }) {
         <Link to={`/orders/${o.id}`} className="font-semibold text-brand hover:underline">{o.orderNo}</Link>
         <span className="text-xs text-muted">ready {timeAgo(o.statusHistory.at(-1)?.at ?? o.createdAt)}</span>
       </div>
-      <p className="text-sm">{o.address.hostel}, room {o.address.room} · slot {o.slot}</p>
+      <p className="text-sm">{o.address.hostel}, room {o.address.room}{o.slot && ` · slot ${o.slot}`}</p>
       <DeptBadge dept={depts.get(o.departmentId)} />
       <form className="mt-1 flex gap-2" onSubmit={e => { e.preventDefault(); if (rider) m.mutate(undefined); }}>
         <SelectSm value={rider} onChange={e => setRider(e.target.value)} aria-label={`Rider for ${o.orderNo}`} className="min-w-0 flex-1">

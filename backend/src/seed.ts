@@ -28,7 +28,7 @@ export async function seed(db: Db, { now = new Date(), adminEmail }: { now?: Dat
   const shift = (iso: string) => new Date(new Date(iso).getTime() + shiftMs).toISOString();
   const shiftDate = (d: string) => ymd(new Date(new Date(`${d}T12:00:00+05:30`).getTime() + shiftMs));
 
-  await Promise.all(Object.values(c).map(col => ("deleteMany" in col ? col.deleteMany({}) : col.drop().catch(() => { /* empty bucket */ }))));
+  await Promise.all(Object.values(c).filter(col => typeof col !== "function").map(col => ("deleteMany" in col ? col.deleteMany({}) : col.drop().catch(() => { /* empty bucket */ }))));
   await ensureIndexes(c);
 
   await c.departments.insertMany(departments.map(toDoc));

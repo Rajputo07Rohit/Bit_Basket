@@ -6,11 +6,12 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import request from "supertest";
 import type { Express } from "express";
-import type { MongoClient } from "mongodb";
+import { ObjectId, type MongoClient } from "mongodb";
 import { createApp } from "../src/app";
 import { collections, connect, type Collections } from "../src/db";
 import { env } from "../src/env";
 import { expireUnpaidOrders, PAYMENT_WINDOW_MS } from "../src/orders";
+import { MAX_UNORDERED_PER_STUDENT, sweepUnorderedFiles, UNORDERED_TTL_MS } from "../src/printFiles";
 import { seed } from "../src/seed";
 
 const OTP = "135790";
@@ -65,7 +66,7 @@ describe("student login and profile", () => {
     const s = await studentLogin("25new0001@bitmesra.ac.in");
     fresh = s.token;
     assert.equal(s.user.name, "");
-    const o = await request(app).post("/api/orders").set(auth(fresh)).send({ lines: [line("p7", "d3")], address: addr, slot: "10:00–10:30", paymentMode: "upi" }).expect(400);
+    const o = await request(app).post("/api/orders").set(auth(fresh)).send({ lines: [line("p7", "d3")], address: addr, paymentMode: "upi" }).expect(400);
     assert.match(o.body.error, /complete your profile/);
     const bad = await request(app).patch("/api/me").set(auth(fresh)).send({ phone: "12345" }).expect(400);
     assert.match(bad.body.error, /mobile/);
@@ -104,7 +105,7 @@ describe("placing orders", () => {
     const pens = (await c.products.findOne({ _id: "p2" }))!.stock;
     const r = await request(app).post("/api/orders").set(auth(fresh)).send({
       lines: [{ ...line("p1", "d2", 2), price: 1 }, line("p2", "d2", 1), line("p7", "d3", 1)],
-      address: { hostel: "Hostel 2", room: "110" }, slot: "18:00–18:30", paymentMode: "upi",
+      address: { hostel: "Hostel 2", room: "110" }, paymentMode: "upi",
     }).expect(201);
     assert.equal(r.body.length, 2);
     const stationery = r.body.find((o: { departmentId: string }) => o.departmentId === "d2");
@@ -152,21 +153,20 @@ describe("placing orders", () => {
   });
 
   test("stock, closed departments and archived products are checked", async () => {
-    const out = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p6", "d3")], address: addr, slot: "18:00–18:30", paymentMode: "cod" }).expect(400);
+    const out = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p6", "d3")], address: addr, paymentMode: "cod" }).expect(400);
     assert.match(out.body.error, /out of stock/);
-    const many = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p16", "d2", 50)], address: addr, slot: "18:00–18:30", paymentMode: "cod" }).expect(400);
+    const many = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p16", "d2", 50)], address: addr, paymentMode: "cod" }).expect(400);
     assert.match(many.body.error, /Only \d+ left/);
-    const closed = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p9", "d4")], address: addr, slot: "18:00–18:30", paymentMode: "cod" }).expect(400);
+    const closed = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p9", "d4")], address: addr, paymentMode: "cod" }).expect(400);
     assert.match(closed.body.error, /closed/);
-    const bogus = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("nope", "d2")], address: addr, slot: "18:00–18:30", paymentMode: "cod" }).expect(400);
+    const bogus = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("nope", "d2")], address: addr, paymentMode: "cod" }).expect(400);
     assert.match(bogus.body.error, /no longer available/);
-    await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p1", "d2")], address: addr, slot: "soon", paymentMode: "cod" }).expect(400);
   });
 
   test("two students racing for the last item: one wins, the loser's other items are released", async () => {
     const p1 = (await c.products.findOne({ _id: "p1" }))!.stock;
     await c.products.updateOne({ _id: "p13" }, { $set: { stock: 1 } });
-    const body = { lines: [line("p1", "d2", 1), line("p13", "d2", 1)], address: addr, slot: "18:00–18:30", paymentMode: "upi" };
+    const body = { lines: [line("p1", "d2", 1), line("p13", "d2", 1)], address: addr, paymentMode: "upi" };
     const [a, b] = await Promise.all([
       request(app).post("/api/orders").set(auth(aarav)).send(body),
       request(app).post("/api/orders").set(auth(fresh)).send({ ...body, address: { hostel: "Hostel 2", room: "110" } }),
@@ -178,23 +178,23 @@ describe("placing orders", () => {
   });
 
   test("cash on delivery: limit, blocked students, min order from settings", async () => {
-    const big = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p3", "d2", 1)], address: addr, slot: "18:00–18:30", paymentMode: "cod" }).expect(400);
+    const big = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p3", "d2", 1)], address: addr, paymentMode: "cod" }).expect(400);
     assert.match(big.body.error, /Cash on delivery is only for orders up to/);
     await c.settings.updateOne({ _id: "global" }, { $set: { minOrder: 100000 } });
-    const min = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, slot: "18:00–18:30", paymentMode: "upi" }).expect(400);
+    const min = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "upi" }).expect(400);
     assert.match(min.body.error, /Minimum order/);
     await c.settings.updateOne({ _id: "global" }, { $set: { minOrder: 0 } });
     await c.users.updateOne({ email: "21bcs1234@bitmesra.ac.in" }, { $set: { codBlocked: true } });
-    const blocked = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, slot: "18:00–18:30", paymentMode: "cod" }).expect(400);
+    const blocked = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(400);
     assert.match(blocked.body.error, /not available on your account/);
     await c.users.updateOne({ email: "21bcs1234@bitmesra.ac.in" }, { $set: { codBlocked: false } });
-    const ok = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, slot: "18:00–18:30", paymentMode: "cod" }).expect(201);
+    const ok = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(201);
     assert.equal(ok.body[0].status, "placed", "COD goes straight to the shop");
   });
 
   test("unpaid online orders expire after the payment window and release stock", async () => {
     const stock = (await c.products.findOne({ _id: "p8" }))!.stock;
-    const r = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p8", "d3", 2)], address: addr, slot: "18:00–18:30", paymentMode: "upi" }).expect(201);
+    const r = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p8", "d3", 2)], address: addr, paymentMode: "upi" }).expect(201);
     assert.equal((await c.products.findOne({ _id: "p8" }))!.stock, stock - 2);
     assert.equal(await expireUnpaidOrders(c), 0, "not expired yet");
     assert.ok(await expireUnpaidOrders(c, Date.now() + PAYMENT_WINDOW_MS + 60_000) >= 1);
@@ -219,7 +219,7 @@ describe("print orders", () => {
 
   test("print price is computed on the server; pages can't exceed the file", async () => {
     const opts = { color: "bw", sides: "single", copies: 2, binding: "spiral" };
-    const body = (pages: number, id = fileId) => ({ lines: [{ productId: `print-x`, deptId: "d1", qty: 1, name: "x", price: 1, print: { fileName: "x.pdf", pages, fileId: id, ...opts } }], address: addr, slot: "18:00–18:30", paymentMode: "cod" });
+    const body = (pages: number, id = fileId) => ({ lines: [{ productId: `print-x`, deptId: "d1", qty: 1, name: "x", price: 1, print: { fileName: "x.pdf", pages, fileId: id, ...opts } }], address: addr, paymentMode: "cod" });
     const tooMany = await request(app).post("/api/orders").set(auth(aarav)).send(body(9)).expect(400);
     assert.match(tooMany.body.error, /only has 3 pages/);
     await request(app).post("/api/orders").set(auth(fresh)).send(body(3)).expect(400); // someone else's file
@@ -244,5 +244,84 @@ describe("print orders", () => {
 
     await request(app).patch(`/api/orders/${job.orderId}/status`).set(auth(staffToken)).send({ status: "delivered" }).expect(200);
     await request(app).get(`/api/print-jobs/${job.id}/file`).set(auth(staffToken)).expect(410);
+  });
+});
+
+describe("print file storage", () => {
+  const upload = (token: string, body: Buffer, a = app) =>
+    request(a).post("/api/print-files").set(auth(token)).set("Content-Type", "application/pdf").send(body);
+  const binary = (res: request.Response, cb: (e: Error | null, b: Buffer) => void) => {
+    const chunks: Buffer[] = []; res.on("data", (d: Buffer) => chunks.push(d)); res.on("end", () => cb(null, Buffer.concat(chunks)));
+  };
+  let managerToken = "";
+  let printToken = "";
+
+  before(async () => {
+    await c.otps.deleteOne({ _id: "staff:ravi@bitbasket.in" });
+    await request(app).post("/api/auth/staff/send-otp").send({ email: "ravi@bitbasket.in" }).expect(204);
+    printToken = (await request(app).post("/api/auth/staff/verify").send({ email: "ravi@bitbasket.in", otp: OTP }).expect(200)).body.token;
+    await c.printFiles.drop().catch(() => { /* empty */ });
+    await c.otps.deleteOne({ _id: "staff:neha@bitbasket.in" });
+    await request(app).post("/api/auth/staff/send-otp").send({ email: "neha@bitbasket.in" }).expect(204);
+    managerToken = (await request(app).post("/api/auth/staff/verify").send({ email: "neha@bitbasket.in", otp: OTP }).expect(200)).body.token;
+  });
+
+  test("compressible PDFs are stored gzipped and download byte-for-byte the same", async () => {
+    const big = Buffer.concat([pdf(4), Buffer.from("BT /F1 12 Tf (Hello hostel 5) Tj ET\n".repeat(20_000), "latin1")]);
+    const { fileId } = (await upload(aarav, big).expect(201)).body;
+    const doc = (await c.printFileDocs.findOne({ _id: new ObjectId(fileId) }))!;
+    assert.equal(doc.metadata.encoding, "gzip");
+    assert.equal(doc.metadata.size, big.length);
+    assert.ok(doc.length < big.length / 5, "stored much smaller");
+
+    const opts = { color: "bw", sides: "single", copies: 1, binding: "none" };
+    await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [{ productId: "print-x", deptId: "d1", qty: 1, name: "x", price: 1, print: { fileName: "big.pdf", pages: 4, fileId, ...opts } }], address: addr, paymentMode: "cod" }).expect(201);
+    const job = (await c.printJobs.findOne({ fileId }))!;
+    const dl = await request(app).get(`/api/print-jobs/${job._id}/file`).set(auth(managerToken)).buffer(true).parse(binary).expect(200);
+    assert.equal(Number(dl.headers["content-length"]), big.length);
+    assert.ok((dl.body as Buffer).equals(big));
+  });
+
+  test("a student keeps only their newest few unordered uploads; old ones are swept", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i <= MAX_UNORDERED_PER_STUDENT; i++) ids.push((await upload(fresh, pdf(1)).expect(201)).body.fileId);
+    const left = await c.printFileDocs.find({ "metadata.jobId": { $exists: false } }).toArray();
+    const mine = left.map(f => f._id.toString());
+    assert.equal(mine.filter(id => ids.includes(id)).length, MAX_UNORDERED_PER_STUDENT);
+    assert.ok(!mine.includes(ids[0]), "the oldest one went");
+
+    assert.equal(await sweepUnorderedFiles(c), 0, "fresh uploads stay");
+    assert.ok(await sweepUnorderedFiles(c, Date.now() + UNORDERED_TTL_MS + 1000) >= MAX_UNORDERED_PER_STUDENT);
+    assert.equal(await c.printFileDocs.countDocuments({ "metadata.jobId": { $exists: false } }), 0);
+    assert.ok(await c.printFileDocs.countDocuments({ "metadata.jobId": { $exists: true } }) >= 1, "ordered files are kept");
+  });
+
+  test("uploads pause when the database is nearly full", async () => {
+    const tiny = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, sendOtp: () => {}, storageLimitMb: 0.001 });
+    const r = await upload(aarav, pdf(1), tiny).expect(507);
+    assert.match(r.body.error, /storage is nearly full/);
+  });
+
+  test("managers see storage and free up files no longer needed", async () => {
+    await upload(aarav, pdf(2)).expect(201); // in a cart right now: kept
+    const jobId = (await c.printJobs.findOne({}, { sort: { createdAt: -1 } }))!._id;
+    await request(app).get("/api/storage").set(auth(printToken)).expect(403); // department staff can't;
+
+    let rep = (await request(app).get("/api/storage").set(auth(managerToken)).expect(200)).body;
+    assert.ok(rep.usedBytes > 0);
+    assert.equal(rep.printFiles.groups.queued.count, 1);
+    assert.equal(rep.printFiles.groups.unordered.count, 1);
+    assert.equal(rep.removable.count, 0);
+
+    await c.printJobs.updateOne({ _id: jobId }, { $set: { status: "printed" } });
+    rep = (await request(app).get("/api/storage").set(auth(managerToken)).expect(200)).body;
+    assert.equal(rep.removable.count, 1);
+
+    const done = (await request(app).post("/api/storage/cleanup").set(auth(managerToken)).expect(200)).body;
+    assert.equal(done.deleted, 1);
+    assert.ok(done.freedBytes > 0);
+    await request(app).get(`/api/print-jobs/${jobId}/file`).set(auth(managerToken)).expect(410);
+    assert.equal(await c.printFileDocs.countDocuments({}), 1, "the cart upload is still there");
+    assert.ok(await c.auditLog.findOne({ action: "storage.cleanup" }));
   });
 });

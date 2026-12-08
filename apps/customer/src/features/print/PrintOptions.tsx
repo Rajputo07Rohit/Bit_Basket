@@ -26,6 +26,7 @@ function Segmented<T extends string>({ value, onChange, options, label }: {
   );
 }
 
+/** Step 2: colour and sides. */
 export function PrintOptions({ value, onChange }: { value: Opts; onChange: (v: Opts) => void }) {
   const set = <K extends keyof Opts>(k: K, v: Opts[K]) => onChange({ ...value, [k]: v });
   return (
@@ -38,20 +39,21 @@ export function PrintOptions({ value, onChange }: { value: Opts; onChange: (v: O
         { value: "single", title: "Single-sided" },
         { value: "double", title: "Double-sided", sub: `Save ${Math.round((1 - PRINT_RATES.doubleSideFactor) * 100)}%` },
       ]} />
-      <Segmented label="Binding" value={value.binding} onChange={v => set("binding", v)} options={[
-        { value: "none", title: "None", sub: "Loose" },
-        { value: "staple", title: "Staple", sub: `+${formatPrice(PRINT_RATES.binding.staple)}` },
-        { value: "spiral", title: "Spiral", sub: `+${formatPrice(PRINT_RATES.binding.spiral)}` },
-      ]} />
-      <div className="flex items-center justify-between">
-        <div><p className="text-sm font-bold">Copies</p><p className="text-xs text-muted">Up to {MAX_PRINT_COPIES}</p></div>
-        <div className="inline-flex h-11 items-center rounded-xl border-2 border-line bg-card">
-          <button type="button" aria-label="Fewer copies" disabled={value.copies <= 1} onClick={() => set("copies", value.copies - 1)}
-            className="grid h-full w-11 place-items-center text-brand disabled:text-muted"><Minus className="size-4" strokeWidth={3} /></button>
-          <span className="w-8 text-center font-display text-lg font-bold tabular-nums" aria-live="polite">{value.copies}</span>
-          <button type="button" aria-label="More copies" disabled={value.copies >= MAX_PRINT_COPIES} onClick={() => set("copies", value.copies + 1)}
-            className="grid h-full w-11 place-items-center text-brand disabled:text-muted"><Plus className="size-4" strokeWidth={3} /></button>
-        </div>
+    </div>
+  );
+}
+
+/** Step 3: number of copies. */
+export function CopiesStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <div className="flex items-center justify-between">
+      <div><p className="text-sm font-bold">Copies</p><p className="text-xs text-muted">Up to {MAX_PRINT_COPIES}</p></div>
+      <div className="inline-flex h-11 items-center rounded-xl border-2 border-line bg-card">
+        <button type="button" aria-label="Fewer copies" disabled={value <= 1} onClick={() => onChange(value - 1)}
+          className="grid h-full w-11 place-items-center text-brand disabled:text-muted"><Minus className="size-4" strokeWidth={3} /></button>
+        <span className="w-8 text-center font-display text-lg font-bold tabular-nums" aria-live="polite">{value}</span>
+        <button type="button" aria-label="More copies" disabled={value >= MAX_PRINT_COPIES} onClick={() => onChange(value + 1)}
+          className="grid h-full w-11 place-items-center text-brand disabled:text-muted"><Plus className="size-4" strokeWidth={3} /></button>
       </div>
     </div>
   );

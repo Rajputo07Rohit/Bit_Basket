@@ -6,6 +6,7 @@ import { requireRole, ROLES } from "../auth";
 import { audit, type Ctx } from "../context";
 import { newId, out } from "../db";
 import { badRequest, notFound, parse, ymd } from "../http";
+import { cleanupPrintFiles, storageReport } from "../printFiles";
 
 const ROLE_ENUM = z.enum(["super_admin", "manager", "dept_staff", "delivery"]);
 
@@ -194,6 +195,17 @@ export function adminRoutes({ c, config }: Ctx) {
       revenueByDept, lowStock, recentOrders: recentOrders as Order[],
     };
     res.json(stats);
+  });
+
+  // ── Storage: super admins and managers can see usage and delete print files no longer needed.
+  r.get("/storage", requireRole(ROLES.MGMT), async (_req, res) => {
+    res.json(await storageReport(c, config.storageLimitMb));
+  });
+
+  r.post("/storage/cleanup", requireRole(ROLES.MGMT), async (req, res) => {
+    const result = await cleanupPrintFiles(c);
+    await audit(c, req.staff, "storage.cleanup", "print files", undefined, { deleted: result.deleted, freedMB: +(result.freedBytes / 1024 / 1024).toFixed(1) });
+    res.json(result);
   });
 
   // ── Audit log

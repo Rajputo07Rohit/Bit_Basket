@@ -1,6 +1,6 @@
 import type { Api } from "./mockApi";
 import type {
-  DashboardStats, DayStat, Department, Order, AuditEntry, PrintJob, Product, Settings, Staff, StockMovement, User,
+  DashboardStats, DayStat, Department, Order, AuditEntry, PrintJob, Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
 } from "../types";
 
 /**
@@ -107,4 +107,6 @@ export const httpApi: Api = {
   getDashboard: date => call<DashboardStats>("GET", "/dashboard", { query: { date } }),
   getStats: (opts = {}) => call<DayStat[]>("GET", "/stats", { query: opts }),
   getAuditLog: () => call<AuditEntry[]>("GET", "/audit"),
+  getStorage: () => call<StorageReport>("GET", "/storage"),
+  cleanupStorage: () => call<StorageCleanup>("POST", "/storage/cleanup"),
 };

@@ -43,9 +43,3 @@ export const isWithinHours = (opensAt: string, closesAt: string, d = new Date())
   const [ch, cm] = closesAt.split(":").map(Number);
   return now >= oh * 60 + om && now < ch * 60 + cm;
 };
-
-/** A slot "10:30–11:00" is past once its start time has gone by. */
-export const isSlotPast = (slot: string, d = new Date()) => {
-  const [h, m] = slot.split("–")[0].split(":").map(Number);
-  return h * 60 + m <= d.getHours() * 60 + d.getMinutes();
-};

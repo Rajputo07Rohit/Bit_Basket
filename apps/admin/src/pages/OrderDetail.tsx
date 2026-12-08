@@ -81,7 +81,7 @@ export default function OrderDetail() {
                       <a href={`tel:${o.customer.phone}`} className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-brand"><Phone className="size-3.5" /> {o.customer.phone}</a>
                     )}
                     <p className="mt-3 text-sm">{o.address.hostel}, room {o.address.room}</p>
-                    <p className="text-sm text-muted">Delivery slot {o.slot}</p>
+                    {o.slot && <p className="text-sm text-muted">Delivery slot {o.slot}</p>}
                   </Card>
 
                   <Card id="delivery">

@@ -11,7 +11,13 @@ export type StaffDoc = Doc<Staff>;
 /** `_id` is "staff:<email>" or "student:<email>". */
 export interface OtpDoc { _id: string; codeHash: string; createdAt: Date; expiresAt: Date; attempts: number }
 /** Metadata on uploaded print PDFs (GridFS bucket "printFiles"). */
-export interface PrintFileMeta { userId: string; pages: number; contentType: string; jobId?: string }
+export interface PrintFileMeta {
+  userId: string; pages: number; contentType: string; jobId?: string;
+  /** "gzip" when the stored bytes are compressed (see printFiles.ts). */
+  encoding?: "gzip";
+  /** Original PDF size in bytes (files from before compression don't have it). */
+  size?: number;
+}
 
 export function collections(db: Db) {
   return {
@@ -28,6 +34,8 @@ export function collections(db: Db) {
     otps: db.collection<OtpDoc>("otps"),
     counters: db.collection<{ _id: string; seq: number }>("counters"),
     printFiles: new GridFSBucket(db, { bucketName: "printFiles" }),
+    /** Database size figures (dataSize, indexSize…) for the storage guard. */
+    dbStats: () => db.stats(),
     printFileDocs: db.collection<{ _id: ObjectId; filename: string; length: number; uploadDate: Date; metadata: PrintFileMeta }>("printFiles.files"),
   };
 }
@@ -49,6 +57,7 @@ export async function ensureIndexes(c: Collections) {
     c.otps.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     c.orders.createIndex({ userId: 1, createdAt: -1 }),
     c.printJobs.createIndex({ orderId: 1 }),
+    c.printFileDocs.createIndex({ "metadata.userId": 1, uploadDate: -1 }),
   ]);
 }
 
