@@ -14,7 +14,8 @@ export function createApp(c: Collections, config: Config & { corsOrigins?: strin
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", "loopback");
-  app.use(express.json({ limit: "200kb" }));
+  // The raw bytes are kept because the payment webhook's signature is computed over them.
+  app.use(express.json({ limit: "200kb", verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = buf; } }));
 
   // CORS only for listed origins (the Vite dev proxy makes it unnecessary locally).
   const origins = new Set(config.corsOrigins ?? []);

@@ -130,7 +130,7 @@ export function adminRoutes({ c, config }: Ctx) {
     const { _id, ...rest } = s;
     return rest;
   };
-  r.get("/settings", async (_req, res) => { res.json({ ...(await readSettings()), onlinePayments: config.payments === "simulated" }); });
+  r.get("/settings", async (_req, res) => { res.json({ ...(await readSettings()), onlinePayments: config.payments === "simulated" || config.payments === "cashfree" }); });
   r.put("/settings", requireRole(ROLES.SUPER), async (req, res) => {
     const patch = parse(settingsBody, req.body);
     const before = await readSettings();

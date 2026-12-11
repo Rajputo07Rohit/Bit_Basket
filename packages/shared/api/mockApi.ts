@@ -1,7 +1,7 @@
 import { db, save, audit } from "../mock/db";
 import { stats } from "../mock/stats";
 import type {
-  CreateOrderInput, DashboardStats, Department, Order, OrderStatus, PrintJob,
+  CreateOrderInput, DashboardStats, Department, Order, OrderStatus, PaymentSession, PrintJob,
   Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
 } from "../types";
 import { ACTIVE_STATUSES, DEMO_OTP, DEMO_PASSWORD, isService } from "../constants";
@@ -258,6 +258,7 @@ export const mockApi = {
     db.orders.unshift(...orders); save();
     return out(orders);
   },
+  async startPayment(_groupId: string): Promise<PaymentSession> { return { kind: "simulated" }; },
   /** Mock payment gateway: 2 s, then success unless `fail` is set. */
   async confirmPayment(groupId: string, { fail = false }: { fail?: boolean } = {}) {
     await wait(2000);

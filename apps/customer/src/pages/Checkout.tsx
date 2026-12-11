@@ -46,7 +46,7 @@ export default function Checkout() {
     {
       onSuccess: orders => {
         clear();
-        navigate(`/payment/${orders[0].groupId}`, { replace: true, state: { fail: payMode !== "cod" && simulateFail } });
+        navigate(`/payment/${orders[0].groupId}`, { replace: true, state: { pay: payMode !== "cod", fail: payMode !== "cod" && simulateFail } });
       },
       onError: (e: Error) => toast.error(e.message),
     },

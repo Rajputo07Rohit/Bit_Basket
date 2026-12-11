@@ -22,7 +22,7 @@ export default function OrderDetail() {
     invalidate: [["orders"]], success: o => `${o.orderNo} assigned`, onSuccess: () => setRider(""),
   });
   const refund = useAction(() => api.refundOrder(id), {
-    invalidate: [["orders"], ["dashboard"]], success: "Marked as refunded", onSuccess: () => setRefundOpen(false),
+    invalidate: [["orders"], ["dashboard"]], success: o => (o.refund === "sent" ? "Refund sent through Cashfree" : o.refund ? "Refund saved, but Cashfree hasn't accepted it yet" : "Marked as refunded"), onSuccess: () => setRefundOpen(false),
   });
 
   return (
@@ -106,11 +106,14 @@ export default function OrderDetail() {
                       <span className="uppercase">{o.paymentMode}</span>
                       <Badge tone={o.paymentStatus === "paid" ? "brand" : o.paymentStatus === "failed" ? "danger" : o.paymentStatus === "refunded" ? "info" : "muted"}>{o.paymentStatus}</Badge>
                     </div>
+                    {o.refund === "pending" && <p className="mt-2 text-xs text-warning">Cashfree hasn't accepted the refund yet. It's retried every 10 minutes.</p>}
+                    {o.refund === "sent" && <p className="mt-2 text-xs text-muted">Cashfree is sending the money back (usually 3–5 days).</p>}
+                    {o.refund === "failed" && <p className="mt-2 text-xs text-danger">Cashfree refused the refund. Refund it from the Cashfree dashboard.</p>}
                     {canRefund && (
                       <>
-                        <Button variant="outline" size="sm" className="mt-3" onClick={() => setRefundOpen(true)}><ReceiptIndianRupee className="size-3.5" /> Mark refunded</Button>
+                        <Button variant="outline" size="sm" className="mt-3" onClick={() => setRefundOpen(true)}><ReceiptIndianRupee className="size-3.5" /> {o.gatewayOrderId ? "Refund" : "Mark refunded"}</Button>
                         <ConfirmDialog open={refundOpen} onOpenChange={setRefundOpen} title={`Refund ${formatPrice(o.total)}?`}
-                          message="Records the refund on this order. Send the money back through your payment provider or in cash." confirmLabel="Mark refunded"
+                          message={o.gatewayOrderId ? "Cashfree sends the money back to the student's UPI or card. This can't be undone." : "Records the refund on this order. Send the money back in cash or by UPI."} confirmLabel={o.gatewayOrderId ? "Send refund" : "Mark refunded"}
                           loading={refund.isPending} onConfirm={() => refund.mutate(undefined)} />
                       </>
                     )}

@@ -30,6 +30,10 @@ export interface Order {
   slot?: string;
   createdAt: string;
   assignedTo?: string;
+  /** The Cashfree order that pays for this one. */
+  gatewayOrderId?: string;
+  /** A Cashfree refund: not accepted yet, accepted by Cashfree, or refused (do it by hand). */
+  refund?: "pending" | "sent" | "failed";
   /** Filled in by the backend for staff screens. */
   customer?: { name: string; phone: string; email?: string };
 }
@@ -144,6 +148,13 @@ export interface CartLine {
   productId: string; name: string; price: number; deptId: string; qty: number;
   slug?: string; print?: PrintLineInfo;
 }
+
+/** What the browser does next to pay for a checkout. */
+export type PaymentSession =
+  | { kind: "cashfree"; mode: "production" | "sandbox"; sessionId: string }
+  | { kind: "simulated" }
+  /** Nothing left to pay. */
+  | { kind: "none" };
 
 export interface CreateOrderInput {
   userId: string;

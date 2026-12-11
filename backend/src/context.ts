@@ -3,6 +3,7 @@ import type { Collections } from "./db";
 import { newId } from "./db";
 import type { SmsOtp } from "./sms";
 import { nowIso } from "./http";
+import type { Gateway } from "./cashfree";
 import type { CloudinaryConfig } from "./cloudinary";
 
 export interface Config {
@@ -11,8 +12,10 @@ export interface Config {
   otpDevCode?: string;
   /** Texts and checks students' login codes. Unset → random codes printed in the server log. */
   sms?: SmsOtp;
-  /** "simulated" = fake gateway that always approves; "off" = online payment unavailable. */
-  payments?: "simulated" | "off";
+  /** "cashfree" = real (needs `gateway`); "simulated" = fake gateway that always approves; "off" = online payment unavailable. */
+  payments?: "cashfree" | "simulated" | "off";
+  /** Cashfree. Also used for refunds and open payments while new online payments are off. */
+  gateway?: Gateway;
   /** Pause before the simulated gateway answers (tests set 0). */
   paymentDelayMs?: number;
   /** Database size limit in MB (512 on the free MongoDB plan). Print uploads pause near it. */

@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate, Outlet, useLocation } from "react-router
 import type { ComponentType } from "react";
 import { AppLayout } from "./layouts/AppLayout";
 import { AuthLayout } from "./layouts/AuthLayout";
+import { PublicLayout } from "./layouts/PublicLayout";
 import { RouteError } from "./layouts/RouteError";
 import { isProfileComplete, useAuth } from "./features/auth/authStore";
 
@@ -40,6 +41,17 @@ export const router = createBrowserRouter([
             element: <RequireAuth allowIncomplete />,
             children: [{ path: "/profile/setup", lazy: page(() => import("./pages/CompleteProfile")) }],
           },
+        ],
+      },
+      {
+        // Open to everyone: Cashfree checks these before approving the site.
+        element: <PublicLayout />,
+        children: [
+          { path: "/price-list", lazy: page(() => import("./pages/PriceList")) },
+          { path: "/contact", lazy: page(() => import("./pages/Contact")) },
+          { path: "/terms", lazy: page(() => import("./pages/Terms")) },
+          { path: "/refunds", lazy: page(() => import("./pages/Refunds")) },
+          { path: "/privacy", lazy: page(() => import("./pages/Privacy")) },
         ],
       },
       {

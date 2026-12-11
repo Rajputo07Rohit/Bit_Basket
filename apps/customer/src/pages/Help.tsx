@@ -1,10 +1,8 @@
-import { ChevronDown, Mail, MessageCircle, Phone } from "lucide-react";
+import { ChevronDown, Clock, Mail, MessageCircle, Phone } from "lucide-react";
 import { Card } from "@bit/ui";
+import { BUSINESS, showPhone, telLink, whatsappLink } from "../contact";
 import { PageHeader } from "../layouts/PageHeader";
-
-// Placeholder support contacts; replace with the real numbers before launch.
-const WHATSAPP = "919000000000";
-const SUPPORT_EMAIL = "support@bitbasket.in";
+import { PublicLinks } from "../layouts/PublicLinks";
 
 const FAQ: [string, string][] = [
   ["How long does delivery take?", "Most orders arrive in 20–30 minutes. Each department shows its delivery time."],
@@ -20,15 +18,19 @@ export default function Help() {
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <PageHeader title="Help & support" sub="We usually reply within 10 minutes" fallback="/profile" />
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <a href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent("Hi BIT Basket, I need help with my order")}`} target="_blank" rel="noreferrer"
+      <div className="grid gap-3 sm:grid-cols-3">
+        <a href={whatsappLink()} target="_blank" rel="noreferrer"
           className="flex items-center gap-3 rounded-card bg-linear-to-br from-brand-light to-brand-dark p-4 text-white shadow-float">
           <MessageCircle className="size-7" />
           <span><span className="block font-display font-bold">Chat on WhatsApp</span><span className="text-xs opacity-90">Fastest way to reach us</span></span>
         </a>
-        <a href={`mailto:${SUPPORT_EMAIL}`} className="flex items-center gap-3 rounded-card border border-line/70 bg-card p-4 shadow-card hover:border-brand/40">
-          <Mail className="size-6 text-brand" />
-          <span><span className="block font-display font-bold">Email us</span><span className="text-xs text-muted">{SUPPORT_EMAIL}</span></span>
+        <a href={telLink(BUSINESS.phone)} className="flex items-center gap-3 rounded-card border border-line/70 bg-card p-4 shadow-card hover:border-brand/40">
+          <Phone className="size-6 text-brand" />
+          <span><span className="block font-display font-bold">Call us</span><span className="text-xs text-muted">{showPhone(BUSINESS.phone)}</span></span>
+        </a>
+        <a href={`mailto:${BUSINESS.email}`} className="flex min-w-0 items-center gap-3 rounded-card border border-line/70 bg-card p-4 shadow-card hover:border-brand/40">
+          <Mail className="size-6 shrink-0 text-brand" />
+          <span className="min-w-0"><span className="block font-display font-bold">Email us</span><span className="block text-xs break-words text-muted">{BUSINESS.email}</span></span>
         </a>
       </div>
 
@@ -46,7 +48,8 @@ export default function Help() {
         </div>
       </Card>
 
-      <p className="flex items-center justify-center gap-1.5 text-xs text-muted"><Phone className="size-3.5" /> Shop counter: 9 am – 11 pm, every day</p>
+      <p className="flex items-center justify-center gap-1.5 text-xs text-muted"><Clock className="size-3.5" /> Shop counter: {BUSINESS.hours}</p>
+      <PublicLinks />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-# Deploying BIT Basket
+# Deploying BitBasket
 
 One Netlify site serves both apps; the backend runs on Render (Netlify can't run a long-lived Node server).
 
@@ -15,7 +15,7 @@ Students log in at `/login` with their mobile number and a 6-digit SMS code. Sta
 Create an empty GitHub repository, then from the project folder:
 
 ```bash
-git add . && git commit -m "BIT Basket"
+git add . && git commit -m "BitBasket"
 git remote add origin https://github.com/<you>/bitbasket.git
 git push -u origin master
 ```
@@ -41,7 +41,9 @@ git push -u origin master
    | `JWT_SECRET` | a **new** long random string (not the local one) |
    | `CLOUDINARY_URL` | Cloudinary → Dashboard → **API environment variable** (`cloudinary://…`). Product photo uploads |
    | `TWOFACTOR_API_KEY` | 2factor.in → API key. Sends students' login codes |
-   | `PAYMENT_MODE` | `off` (cash on delivery only, until Cashfree is connected) |
+   | `PAYMENT_MODE` | `cashfree` for online payments, `off` for cash on delivery only |
+   | `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY` | Cashfree → Payment Gateway → Developers → API Keys |
+   | `SITE_URL` | `https://getbitbasket.com` (must be whitelisted in Cashfree → Developers → Whitelisting) |
 
    Don't set `OTP_DEV_CODE` in production. Until `TWOFACTOR_API_KEY` is set, every student's login code is `123456` (testing only: anyone can log in as any student).
 4. Deploy. Copy the URL Render gives you, e.g. `https://bitbasket-api.onrender.com`, and check `https://bitbasket-api.onrender.com/api/health` shows `{"ok":true}`.

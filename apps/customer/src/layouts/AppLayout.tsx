@@ -5,6 +5,7 @@ import { Logo, LogoMark, cn } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 import { CartBar } from "../features/cart/CartBar";
 import { cartTotals, useCart } from "../features/cart/cartStore";
+import { TopBar } from "./TopBar";
 import { useSettings } from "../hooks/useSettings";
 
 const tabs = [
@@ -61,11 +62,12 @@ export function AppLayout() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-surface">
+      <TopBar />
       <header className="sticky top-0 z-30 border-b border-line/70 bg-card/90 backdrop-blur-lg">
         <div className={cn(CONTAINER, "py-2.5 md:py-3")}>
           {/* Phones and small tablets */}
           <div className="flex items-center gap-2.5 md:hidden">
-            <Link to="/" aria-label="BIT Basket home"><LogoMark className="size-9" /></Link>
+            <Link to="/" aria-label="BitBasket home"><LogoMark className="size-9" /></Link>
             <div className="min-w-0 flex-1">{delivery}</div>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-on-accent">
               <Clock className="size-3.5" /> 20 min
@@ -75,7 +77,7 @@ export function AppLayout() {
 
           {/* Tablet landscape and laptops */}
           <div className="hidden items-center gap-4 md:flex lg:gap-5">
-            <Link to="/" aria-label="BIT Basket home" className="shrink-0">
+            <Link to="/" aria-label="BitBasket home" className="shrink-0">
               <Logo hideText className="lg:hidden" /><Logo className="max-lg:hidden" />
             </Link>
             <div className="w-44 shrink-0 border-l border-line pl-4">{delivery}</div>

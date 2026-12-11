@@ -8,6 +8,7 @@ import { audit, type Ctx } from "../context";
 import { out, type Collections } from "../db";
 import { badRequest, forbidden, HttpError, notFound, parse } from "../http";
 import { applyStatus, cancelByStudent, confirmPayment, placeOrders } from "../orders";
+import { groupOrders, sendRefund, startPayment, syncPayment } from "../payments";
 import { countPdfPages } from "../pdf";
 import { readPrintFile, savePrintFile, sweepUnorderedFiles, uploadsPaused } from "../printFiles";
 
@@ -74,17 +75,42 @@ export function orderRoutes({ c, config }: Ctx) {
 
   r.post("/orders", requireStudent, async (req, res) => {
     const input = parse(createBody, req.body);
-    if (input.paymentMode !== "cod" && config.payments !== "simulated") throw badRequest("Online payment isn't available yet. Please choose cash on delivery.");
+    if (input.paymentMode !== "cod" && config.payments !== "simulated" && config.payments !== "cashfree") throw badRequest("Online payment isn't available yet. Please choose cash on delivery.");
     const orders = await placeOrders(c, req.student!.id, input as never);
     res.status(201).json(orders);
   });
 
+  /** Cashfree reports a payment. It's only a nudge to ask Cashfree; the contents aren't trusted. */
+  r.post("/payments/cashfree/webhook", async (req, res) => {
+    const raw = (req as Request & { rawBody?: Buffer }).rawBody;
+    if (!config.gateway) throw new HttpError(503, "Payments aren't set up");
+    if (!raw || !config.gateway.verifyWebhook(raw, String(req.headers["x-webhook-timestamp"] ?? ""), String(req.headers["x-webhook-signature"] ?? ""))) {
+      throw new HttpError(401, "Bad signature");
+    }
+    const id = (req.body as { data?: { order?: { order_id?: unknown } } } | undefined)?.data?.order?.order_id;
+    if (typeof id === "string" && await c.orders.findOne({ gatewayOrderId: id })) await syncPayment(c, config.gateway, id);
+    res.json({ ok: true });
+  });
+
+  r.post("/payments/:groupId/start", requireStudent, async (req, res) => {
+    if (config.payments === "simulated") return res.json({ kind: "simulated" });
+    if (config.payments !== "cashfree" || !config.gateway) throw new HttpError(501, "Online payment isn't set up yet. Please choose cash on delivery.");
+    res.json(await startPayment(c, config.gateway, req.student!.id, req.params.groupId as string));
+  });
+
+  /** Is it paid now? With Cashfree this asks them; the browser's word is never taken. */
   r.post("/payments/:groupId/confirm", requireStudent, async (req, res) => {
     const { fail } = parse(z.object({ fail: z.boolean().optional() }), req.body ?? {});
-    if (config.payments !== "simulated") throw new HttpError(501, "Online payment isn't set up yet. Please choose cash on delivery.");
+    const groupId = req.params.groupId as string;
+    const mine = await groupOrders(c, req.student!.id, groupId);
+    if (!mine.length) throw notFound("Payment");
+    if (config.payments !== "simulated" || mine.some(o => o.gatewayOrderId)) {
+      if (config.gateway && mine.some(o => o.gatewayOrderId)) await syncPayment(c, config.gateway, groupId);
+      return res.json(await groupOrders(c, req.student!.id, groupId));
+    }
     // Simulated gateway: a short pause like a real UPI confirmation.
     await new Promise(r => setTimeout(r, config.paymentDelayMs ?? 1500));
-    res.json(await confirmPayment(c, req.student!.id, req.params.groupId as string, !!fail));
+    res.json(await confirmPayment(c, req.student!.id, groupId, !!fail));
   });
 
   r.get("/orders/group/:groupId", async (req, res) => {
@@ -153,7 +179,7 @@ export function orderRoutes({ c, config }: Ctx) {
     if (req.student) {
       if (status !== "cancelled") throw forbidden("You can only cancel your order");
       const o = await loadVisible(req, req.params.id as string);
-      return res.json(await cancelByStudent(c, o, req.student.name));
+      return res.json(await cancelByStudent(c, o, req.student.name, config.gateway));
     }
     requireStaffRole(req, ROLES.ALL);
     const o = await loadVisible(req, req.params.id as string);
@@ -161,7 +187,7 @@ export function orderRoutes({ c, config }: Ctx) {
     if (req.staff!.role === "delivery" && !["out_for_delivery", "delivered"].includes(status)) {
       throw forbidden("Delivery staff can only mark orders picked up or delivered");
     }
-    const after = await applyStatus(c, o, status, req.staff!.name);
+    const after = await applyStatus(c, o, status, req.staff!.name, config.gateway);
     await audit(c, req.staff, "order.status", o.orderNo, { status: o.status }, { status });
     res.json((await withCustomer(c, [after]))[0]);
   });
@@ -170,10 +196,11 @@ export function orderRoutes({ c, config }: Ctx) {
     const o = await loadVisible(req, req.params.id as string);
     if (o.paymentStatus !== "paid") throw badRequest("Only paid orders can be refunded");
     if (o.paymentMode === "cod" && o.status !== "delivered") throw badRequest("Cash orders can only be refunded after delivery");
-    const after = await c.orders.findOneAndUpdate({ _id: o.id, paymentStatus: "paid" }, { $set: { paymentStatus: "refunded" } }, { returnDocument: "after" });
+    const after = await c.orders.findOneAndUpdate({ _id: o.id, paymentStatus: "paid" }, { $set: { paymentStatus: "refunded", ...(o.gatewayOrderId && { refund: "pending" as const }) } }, { returnDocument: "after" });
     if (!after) throw badRequest("Someone else just updated this order, please refresh");
+    await sendRefund(c, config.gateway, o.id);
     await audit(c, req.staff, "payment.refund", o.orderNo, { paymentStatus: "paid" }, { paymentStatus: "refunded" });
-    res.json((await withCustomer(c, [out(after) as Order]))[0]);
+    res.json((await withCustomer(c, [await loadVisible(req, o.id)]))[0]);
   });
 
   r.post("/orders/:id/assign", requireRole(ROLES.OPS), async (req, res) => {

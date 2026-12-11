@@ -9,9 +9,11 @@ import { computePrintPrice, describePrint, MAX_PRINT_COPIES, MAX_PRINT_INSTRUCTI
 import { ObjectId } from "mongodb";
 import { newId, out, type Collections } from "./db";
 import { badRequest, HttpError, nowIso } from "./http";
+import type { Gateway } from "./cashfree";
+import { PAYMENT_WINDOW_MS, sendRefund, syncPayment } from "./payments";
 
-/** Unpaid online orders are cancelled (and their stock released) after this long. */
-export const PAYMENT_WINDOW_MS = 30 * 60_000;
+export { PAYMENT_WINDOW_MS };
+
 
 const DEFAULT_SETTINGS: Settings = { deliveryFee: 1000, minOrder: 0, codLimit: 50000, announcement: "" };
 export async function readSettings(c: Collections): Promise<Settings> {
@@ -53,10 +55,13 @@ function checkTransition(o: Order, to: OrderStatus) {
  * refunds a paid order; delivering a cash order marks it paid. Finished orders' print
  * files are deleted. The status is updated first (guarded), so side effects run once.
  */
-export async function applyStatus(c: Collections, o: Order, to: OrderStatus, by: string): Promise<Order> {
+export async function applyStatus(c: Collections, o: Order, to: OrderStatus, by: string, gateway?: Gateway): Promise<Order> {
   checkTransition(o, to);
   const set: Partial<Order> = { status: to };
-  if (to === "cancelled" && o.paymentStatus === "paid") set.paymentStatus = "refunded";
+  if (to === "cancelled" && o.paymentStatus === "paid") {
+    set.paymentStatus = "refunded";
+    if (o.gatewayOrderId) set.refund = "pending"; // real money, sent back through Cashfree below
+  }
   if (to === "delivered" && o.paymentMode === "cod") set.paymentStatus = "paid";
   const after = await c.orders.findOneAndUpdate(
     { _id: o.id, status: o.status }, // guards against two people changing it at once
@@ -64,15 +69,16 @@ export async function applyStatus(c: Collections, o: Order, to: OrderStatus, by:
     { returnDocument: "after" },
   );
   if (!after) throw badRequest("Someone else just updated this order, please refresh");
+  if (set.refund) await sendRefund(c, gateway, o.id);
   if (to === "cancelled") for (const i of o.items) await changeStock(c, i.productId, i.qty, "correction", by);
   if (to === "cancelled" || to === "delivered") await deletePrintFiles(c, o.id);
   return out(after) as Order;
 }
 
 /** Students may cancel their own order until it starts preparing. */
-export async function cancelByStudent(c: Collections, o: Order, studentName: string) {
+export async function cancelByStudent(c: Collections, o: Order, studentName: string, gateway?: Gateway) {
   if (!CANCELLABLE.includes(o.status)) throw badRequest("This order is already being prepared and can't be cancelled");
-  return applyStatus(c, o, "cancelled", studentName || "student");
+  return applyStatus(c, o, "cancelled", studentName || "student", gateway);
 }
 
 /** The uploaded PDFs behind an order's print jobs; removed once they're no longer needed. */
@@ -216,8 +222,8 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
 }
 
 /**
- * Payment for a group of orders. There's no real gateway yet: in "simulated" mode the
- * payment succeeds (or fails when asked, to test the failure screen).
+ * Simulated payment, for local testing: succeeds (or fails when asked, to test the failure
+ * screen). Real payments are in payments.ts.
  */
 export async function confirmPayment(c: Collections, userId: string, groupId: string, fail: boolean) {
   const group = (await c.orders.find({ groupId, userId }).toArray()).map(o => out(o) as Order);
@@ -238,12 +244,20 @@ export async function confirmPayment(c: Collections, userId: string, groupId: st
 }
 
 /** Cancels online orders that were never paid, so their stock goes back on sale. */
-export async function expireUnpaidOrders(c: Collections, now = Date.now()) {
+export async function expireUnpaidOrders(c: Collections, now = Date.now(), gateway?: Gateway) {
   const cutoff = new Date(now - PAYMENT_WINDOW_MS).toISOString();
   const stale = await c.orders.find({ status: "payment_pending", createdAt: { $lt: cutoff } }).toArray();
   let n = 0;
   for (const doc of stale) {
-    try { await applyStatus(c, out(doc) as Order, "cancelled", "system (payment timed out)"); n++; } catch { /* changed meanwhile */ }
+    try {
+      if (doc.gatewayOrderId) {
+        // Only once Cashfree won't take the money any more; a last-minute payment is recorded instead.
+        if (!gateway) continue;
+        const s = await syncPayment(c, gateway, doc.gatewayOrderId);
+        if (s && s !== "EXPIRED" && s !== "TERMINATED") continue;
+      }
+      await applyStatus(c, out(doc) as Order, "cancelled", "system (payment timed out)"); n++;
+    } catch { /* changed meanwhile */ }
   }
   return n;
 }

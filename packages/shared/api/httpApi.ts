@@ -1,6 +1,6 @@
 import type { Api } from "./mockApi";
 import type {
-  DashboardStats, DayStat, Department, Order, AuditEntry, PrintJob, Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
+  DashboardStats, DayStat, Department, Order, AuditEntry, PaymentSession, PrintJob, Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
 } from "../types";
 
 /**
@@ -60,6 +60,7 @@ export const httpApi: Api = {
   verifyOtp: (phone, otp) => call<{ user: User; token: string }>("POST", "/auth/student/verify", { body: { phone, otp } }),
   updateProfile: (_userId, patch) => call<User>("PATCH", "/me", { body: patch }),
   createOrder: ({ userId: _u, ...input }) => call<Order[]>("POST", "/orders", { body: input }),
+  startPayment: groupId => call<PaymentSession>("POST", `/payments/${encodeURIComponent(groupId)}/start`),
   confirmPayment: (groupId, { fail } = {}) => call<Order[]>("POST", `/payments/${encodeURIComponent(groupId)}/confirm`, { body: { fail } }),
   getMyOrders: _userId => call<Order[]>("GET", "/me/orders"),
   getOrderGroup: groupId => call<Order[]>("GET", `/orders/group/${encodeURIComponent(groupId)}`),

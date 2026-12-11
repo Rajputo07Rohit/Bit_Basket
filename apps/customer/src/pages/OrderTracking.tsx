@@ -86,6 +86,7 @@ export default function OrderTracking() {
       </div>
 
       <div className="flex flex-wrap gap-2">
+        {o.status === "payment_pending" && <Link to={`/payment/${o.groupId}`} className={buttonClass()}>Complete payment</Link>}
         {CANCELLABLE.includes(o.status) && <Button variant="outline" className="text-danger" onClick={() => setConfirmCancel(true)}>Cancel order</Button>}
         {finished && <Button variant="outline" loading={reorder.isPending} onClick={() => reorder.mutate(o)}>Reorder</Button>}
         <Link to="/help" className={buttonClass({ variant: "ghost" })}><HelpCircle className="size-4" /> Need help?</Link>

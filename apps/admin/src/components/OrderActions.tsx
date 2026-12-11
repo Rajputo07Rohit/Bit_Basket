@@ -43,7 +43,7 @@ export function CancelOrderButton({ order, onDone }: { order: Order; onDone?: ()
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}><XCircle className="size-3.5 text-danger" /> Cancel order</Button>
       <ConfirmDialog open={open} onOpenChange={setOpen} danger title={`Cancel ${order.orderNo}?`}
-        message={<>Items go back into stock{order.paymentStatus === "paid" ? " and the payment is marked refunded" : ""}. This can't be undone.</>}
+        message={<>Items go back into stock{order.paymentStatus !== "paid" ? "" : order.gatewayOrderId ? " and Cashfree sends the money back" : " and the payment is marked refunded"}. This can't be undone.</>}
         confirmLabel="Cancel order" loading={m.isPending} onConfirm={() => m.mutate(undefined)} />
     </>
   );

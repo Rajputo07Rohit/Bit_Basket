@@ -31,7 +31,9 @@ Photos are stored on Cloudinary, not in MongoDB. Set `CLOUDINARY_URL` (Cloudinar
 
 ## Payments
 
-There is no real payment gateway yet. `PAYMENT_MODE=off` (the default, and always on Render) offers only cash on delivery; `PAYMENT_MODE=simulated` approves UPI/card payments after a short pause, for local testing. Unpaid online orders are cancelled after 30 minutes and their stock released. Connecting Razorpay (or similar) means replacing `confirmPayment` in `src/orders.ts` with the gateway's verified callback.
+`PAYMENT_MODE=cashfree` takes real UPI/card payments through Cashfree (needs `CASHFREE_APP_ID` and `CASHFREE_SECRET_KEY`); `off` (the default) offers only cash on delivery; `simulated` approves payments without a gateway, for local testing (ignored on Render). The code is in `src/cashfree.ts` and `src/payments.ts`.
+
+All orders of one checkout are paid as one Cashfree order whose id is the `groupId`. An order is marked paid only after the server asks Cashfree and the amount matches: when the student returns to `/payment/:groupId`, when Cashfree calls `POST /api/payments/cashfree/webhook`, and before an unpaid order expires (30 minutes). Cancelling or refunding a paid order refunds it through Cashfree (one refund per order, refund id = order id); refunds Cashfree couldn't take, and payments that land after a cancellation, are handled every 10 minutes.
 
 ## What's covered
 
@@ -39,4 +41,3 @@ There is no real payment gateway yet. `PAYMENT_MODE=off` (the default, and alway
 
 **Staff:** Staff login (email + password, 2-day token, lockout after 5 wrong tries), role checks on every route (same roles as the admin sidebar; department staff only see their departments, riders only their deliveries), departments, products, stock with history, orders (status flow, cancel → restock/refund, rider assignment, refunds), print jobs, students (COD block), staff, settings, dashboard, reports and the audit log.
 
-Not yet: a real payment gateway, refunds through a gateway.

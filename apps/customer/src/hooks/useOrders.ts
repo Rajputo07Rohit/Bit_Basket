@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, type CreateOrderInput, type Order, type OrderStatus } from "@bit/shared";
+import { openCashfree } from "../features/checkout/cashfree";
 import { useAuth } from "../features/auth/authStore";
 import { useCart } from "../features/cart/cartStore";
 
@@ -20,7 +21,11 @@ export const useOrder = (id: string) =>
   });
 
 export const useOrderGroup = (groupId: string) =>
-  useQuery({ queryKey: ["orders", "group", groupId], queryFn: () => api.getOrderGroup(groupId) });
+  useQuery({
+    queryKey: ["orders", "group", groupId], queryFn: () => api.getOrderGroup(groupId),
+    // While a payment is open, keep looking: UPI approvals can land a little late.
+    refetchInterval: q => (q.state.data?.some(o => o.status === "payment_pending") ? 5000 : false),
+  });
 
 export const useCreateOrder = () => {
   const qc = useQueryClient();
@@ -33,10 +38,28 @@ export const useCreateOrder = () => {
   });
 };
 
+/** Opens the payment. With Cashfree this leaves for their page and never resolves. */
+export const useStartPayment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, fail }: { groupId: string; fail?: boolean }) => {
+      const session = await api.startPayment(groupId);
+      if (session.kind === "cashfree") return openCashfree(session);
+      const orders = await api.confirmPayment(groupId, { fail });
+      qc.setQueryData(["orders", "group", groupId], orders);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["orders"] }),
+  });
+};
+
+/** Asks the server whether the payment has arrived. */
 export const useConfirmPayment = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ groupId, fail }: { groupId: string; fail?: boolean }) => api.confirmPayment(groupId, { fail }),
+    mutationFn: async (groupId: string) => {
+      const orders = await api.confirmPayment(groupId);
+      qc.setQueryData(["orders", "group", groupId], orders);
+    },
     onSettled: () => qc.invalidateQueries({ queryKey: ["orders"] }),
   });
 };
