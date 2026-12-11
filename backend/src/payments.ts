@@ -59,6 +59,16 @@ export async function startPayment(c: Collections, gateway: Gateway, userId: str
 export async function syncPayment(c: Collections, gateway: Gateway, groupId: string) {
   const go = await gateway.getOrder(groupId).catch(e => { throw unavailable(e); });
   if (go?.status === "PAID") await settle(c, gateway, groupId, go);
+  else if (go?.status === "ACTIVE") {
+    // Shows "Payment failed" when the last try failed or was abandoned, and clears it on a new try.
+    const last = await gateway.lastAttempt(groupId).catch(() => undefined);
+    if (last === "failed" || last === "pending") {
+      await c.orders.updateMany(
+        { gatewayOrderId: groupId, status: "payment_pending", paymentStatus: last === "failed" ? "pending" : "failed" },
+        { $set: { paymentStatus: last === "failed" ? "failed" : "pending" } },
+      );
+    }
+  }
   return go?.status;
 }
 

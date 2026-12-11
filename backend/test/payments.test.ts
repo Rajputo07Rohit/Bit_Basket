@@ -18,11 +18,13 @@ const real = createCashfree({ appId: "id", secretKey: SECRET, siteUrl: "https://
 const remote = new Map<string, GatewayOrder>();
 let refunds: { orderId: string; refundId: string; amount: number }[] = [];
 let down = false;
+const attempts = new Map<string, "success" | "pending" | "failed">();
 let creates = 0;
 const gateway: Gateway = {
   mode: "sandbox", verifyWebhook: real.verifyWebhook,
   async createOrder(o) { if (down) throw new Error("down"); creates++; const g: GatewayOrder = { status: "ACTIVE", amount: o.amount, sessionId: `s-${o.id}` }; remote.set(o.id, g); return g; },
   async getOrder(id) { if (down) throw new Error("down"); return remote.get(id); },
+  async lastAttempt(id) { return attempts.get(id); },
   async refund(orderId, refundId, amount) { if (down) throw new Error("down"); refunds.push({ orderId, refundId, amount }); return "accepted"; },
 };
 
@@ -104,6 +106,22 @@ describe("cashfree payments", () => {
     assert.deepEqual(await states(id), ["placed/paid", "placed/paid"]);
     assert.equal((await c.orders.findOne({ groupId: id }))!.statusHistory.filter(h => h.status === "placed").length, 1);
     await webhook("unknown").expect(200);
+  });
+
+  test("a failed or abandoned try shows as failed; a new try clears it; paying still works", async () => {
+    const { id } = await checkout();
+    await start(id).expect(200);
+    attempts.set(id, "failed");
+    await confirm(id).expect(200);
+    assert.deepEqual(await states(id), ["payment_pending/failed", "payment_pending/failed"]);
+    attempts.set(id, "pending");
+    await confirm(id).expect(200);
+    assert.deepEqual(await states(id), ["payment_pending/pending", "payment_pending/pending"]);
+    attempts.set(id, "failed");
+    await confirm(id).expect(200);
+    payAt(id);
+    await confirm(id).expect(200);
+    assert.deepEqual(await states(id), ["placed/paid", "placed/paid"]);
   });
 
   test("a wrong amount is never accepted", async () => {

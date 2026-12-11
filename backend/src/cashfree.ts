@@ -19,6 +19,8 @@ export interface Gateway {
   createOrder: (o: NewGatewayOrder) => Promise<GatewayOrder>;
   /** undefined when Cashfree has no such order. */
   getOrder: (id: string) => Promise<GatewayOrder | undefined>;
+  /** How the newest payment attempt on an order went. undefined = nobody has tried to pay yet. */
+  lastAttempt: (orderId: string) => Promise<"success" | "pending" | "failed" | undefined>;
   /** Safe to repeat: the same refundId never refunds twice. "rejected" needs a person to look at it. */
   refund: (orderId: string, refundId: string, amount: number) => Promise<"accepted" | "rejected">;
   verifyWebhook: (rawBody: Buffer | string, timestamp: string, signature: string) => boolean;
@@ -70,7 +72,7 @@ export function createCashfree({ appId, secretKey, siteUrl, apiUrl }: CashfreeCo
           order_id: id, order_amount: amount / 100, order_currency: "INR", order_expiry_time: expiresAt.toISOString(),
           customer_details: { customer_id: customer.id, customer_phone: customer.phone, ...(name && name.length >= 3 && { customer_name: name }) },
           order_meta: {
-            return_url: `${siteUrl}/payment/${id}`,
+            return_url: `${siteUrl}/payment/${id}?from=cashfree`,
             ...(apiUrl && { notify_url: `${apiUrl}/api/payments/cashfree/webhook` }),
           },
         }));
@@ -80,6 +82,14 @@ export function createCashfree({ appId, secretKey, siteUrl, apiUrl }: CashfreeCo
         if (existing) return existing;
         throw e;
       }
+    },
+    async lastAttempt(orderId) {
+      type RawPayment = { payment_status: string; payment_time?: string };
+      const list = await call<RawPayment[]>("GET", `/orders/${encodeURIComponent(orderId)}/payments`).catch(missing) ?? [];
+      const last = [...list].sort((a, b) => Date.parse(b.payment_time ?? "") - Date.parse(a.payment_time ?? ""))[0];
+      if (!last) return undefined;
+      if (last.payment_status === "SUCCESS") return "success";
+      return ["FAILED", "USER_DROPPED", "CANCELLED", "VOID"].includes(last.payment_status) ? "failed" : "pending";
     },
     async refund(orderId, refundId, amount) {
       type RawRefund = { refund_status: string };
