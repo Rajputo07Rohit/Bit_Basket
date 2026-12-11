@@ -4,7 +4,6 @@ import { Logo, buttonClass } from "@bit/ui";
 import { BUSINESS, showPhone, telLink } from "../contact";
 import { useAuth } from "../features/auth/authStore";
 import { PublicLinks } from "./PublicLinks";
-import { TopBar } from "./TopBar";
 
 /** Pages anyone can read without logging in: prices, contact and policies. */
 export function PublicLayout() {
@@ -13,7 +12,6 @@ export function PublicLayout() {
   useEffect(() => window.scrollTo(0, 0), [pathname]);
   return (
     <div className="flex min-h-dvh flex-col bg-surface">
-      <TopBar />
       <header className="border-b border-line/70 bg-card">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
           <Link to="/" aria-label="BitBasket home"><Logo /></Link>

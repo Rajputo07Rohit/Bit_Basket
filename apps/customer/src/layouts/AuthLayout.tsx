@@ -1,7 +1,6 @@
 import { Outlet } from "react-router-dom";
 import { Logo } from "@bit/ui";
 import { PublicLinks } from "./PublicLinks";
-import { TopBar } from "./TopBar";
 
 const perks = [
   { emoji: "🖨️", title: "Prints", text: "Upload a PDF, get it at your door" },
@@ -14,7 +13,6 @@ const perks = [
 export function AuthLayout() {
   return (
     <div className="flex min-h-dvh flex-col bg-card">
-      <TopBar />
       <div className="flex flex-1">
         <aside className="relative hidden w-1/2 max-w-2xl flex-col justify-between overflow-hidden bg-linear-to-br from-brand-light via-brand to-brand-dark p-10 text-white lg:flex xl:p-14">
           <Logo className="[&_span.text-brand]:text-accent" markClassName="size-10 ring-2 ring-white/30 rounded-[23%]" />

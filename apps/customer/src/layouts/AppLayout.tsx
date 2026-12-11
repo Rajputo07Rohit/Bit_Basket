@@ -5,7 +5,6 @@ import { Logo, LogoMark, cn } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 import { CartBar } from "../features/cart/CartBar";
 import { cartTotals, useCart } from "../features/cart/cartStore";
-import { TopBar } from "./TopBar";
 import { useSettings } from "../hooks/useSettings";
 
 const tabs = [
@@ -62,7 +61,6 @@ export function AppLayout() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-surface">
-      <TopBar />
       <header className="sticky top-0 z-30 border-b border-line/70 bg-card/90 backdrop-blur-lg">
         <div className={cn(CONTAINER, "py-2.5 md:py-3")}>
           {/* Phones and small tablets */}
