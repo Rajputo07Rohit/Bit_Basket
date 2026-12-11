@@ -36,7 +36,7 @@ export default function PrintJobs() {
 
   return (
     <>
-      <PageHeader title="Print jobs" description="Files students uploaded to print, including lamination and passport photo jobs. Oldest first."
+      <PageHeader title="Print jobs" description="Files students uploaded to print, including passport photo jobs. Oldest first."
         actions={<Segmented value={tab} onChange={setTab} options={[{ value: "open", label: "To do" }, { value: "printed", label: "Printed" }]} />} />
       <QueryView query={q} title="Couldn't load print jobs">
         {jobs => {

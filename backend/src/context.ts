@@ -1,15 +1,16 @@
 import type { Staff } from "@bit/shared/types";
 import type { Collections } from "./db";
 import { newId } from "./db";
+import type { SmsOtp } from "./sms";
 import { nowIso } from "./http";
 import type { CloudinaryConfig } from "./cloudinary";
 
 export interface Config {
   jwtSecret: string;
-  /** Fixed OTP for testing without SMS. Unset → random codes. */
+  /** Fixed login code for testing; no SMS is sent while it's set. */
   otpDevCode?: string;
-  /** Texts a student's login code. Defaults to printing it in the server log. */
-  sendOtp?: (phone: string, code: string) => Promise<void> | void;
+  /** Texts and checks students' login codes. Unset → random codes printed in the server log. */
+  sms?: SmsOtp;
   /** "simulated" = fake gateway that always approves; "off" = online payment unavailable. */
   payments?: "simulated" | "off";
   /** Pause before the simulated gateway answers (tests set 0). */

@@ -26,7 +26,7 @@ function Segmented<T extends string>({ value, onChange, options, label }: {
   );
 }
 
-/** Step 2: colour, sides and lamination. */
+/** Step 2: colour and sides. */
 export function PrintOptions({ value, onChange }: { value: Opts; onChange: (v: Opts) => void }) {
   const set = <K extends keyof Opts>(k: K, v: Opts[K]) => onChange({ ...value, [k]: v });
   return (
@@ -37,13 +37,8 @@ export function PrintOptions({ value, onChange }: { value: Opts; onChange: (v: O
       ]} />
       <Segmented label="Sides" value={value.sides} onChange={v => set("sides", v)} options={[
         { value: "single", title: "Single-sided", sub: `${formatPrice(PRINT_RATES[value.color])}/page` },
-        { value: "double", title: "Double-sided", sub: `${formatPrice(PRINT_RATES.doubleSheet[value.color])}/sheet (2 pages)` },
+        { value: "double", title: "Double-sided", sub: `${formatPrice(PRINT_RATES.doubleSheet[value.color])}/sheet` },
       ]} />
-      <Segmented label="Lamination" value={value.laminate ? "yes" : "no"} onChange={v => onChange({ ...value, laminate: v === "yes", binding: "none" })} options={[
-        { value: "no", title: "No lamination" },
-        { value: "yes", title: "✨ Laminate", sub: `${formatPrice(PRINT_RATES.lamination)}/A4 sheet` },
-      ]} />
-      {value.laminate && <p className="-mt-3 text-xs text-muted">Every printed sheet is laminated and handed over loose (no binding).</p>}
     </div>
   );
 }

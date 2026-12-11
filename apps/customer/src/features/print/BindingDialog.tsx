@@ -12,11 +12,13 @@ const CHOICES: Choice[] = [
 ];
 
 /** Popup shown after upload, colour and copies: how should the pages be finished? */
-export function BindingDialog({ open, onOpenChange, pages, options, onChange, onConfirm, loading }: {
+export function BindingDialog({ open, onOpenChange, pages, options, extra = 0, onChange, onConfirm, loading }: {
   open: boolean; onOpenChange: (o: boolean) => void; pages: number; options: PrintOptions;
+  /** Price of anything else added with this job (passport photos). */
+  extra?: number;
   onChange: (b: PrintBinding) => void; onConfirm: () => void; loading?: boolean;
 }) {
-  const total = computePrintPrice(pages, options).total;
+  const total = computePrintPrice(pages, options).total + extra;
   const copies = options.copies > 1 ? ` × ${options.copies} copies` : "";
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={`Your ${pages} page${pages === 1 ? "" : "s"}${copies}: how do you want them?`}

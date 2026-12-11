@@ -28,38 +28,54 @@ export async function issueOtp(c: Collections, config: Config, phone: string) {
     throw new HttpError(429, "Too many codes for this number. Please try again in an hour.");
   }
 
-  const code = config.otpDevCode ?? String(randomInt(0, 1_000_000)).padStart(6, "0");
-  await c.otps.replaceOne(
+  const save = (secret: { codeHash: string } | { sessionId: string }) => c.otps.replaceOne(
     { _id },
-    { codeHash: await bcrypt.hash(code, 8), createdAt: now, expiresAt: new Date(now.getTime() + TTL_MS), attempts: 0 },
+    { ...secret, createdAt: now, expiresAt: new Date(now.getTime() + TTL_MS), attempts: 0 },
     { upsert: true },
   );
-  if (!config.sendOtp) {
-    console.log(`[otp] login code for ${phone}: ${code}`);
+
+  if (config.sms && !config.otpDevCode) {
+    let sessionId: string;
+    try {
+      sessionId = await config.sms.send(phone);
+    } catch (e) {
+      await c.otpLimits.updateOne({ _id }, { $inc: { count: -1 } });
+      console.error(`[otp] couldn't text ${phone}:`, (e as Error).message);
+      throw new HttpError(502, "Couldn't send the SMS right now. Please try again in a minute.");
+    }
+    await save({ sessionId });
     return;
   }
-  try {
-    await config.sendOtp(phone, code);
-  } catch (e) {
-    // Don't leave a code nobody received (it would also block a resend for 30 s).
-    await c.otps.deleteOne({ _id });
-    await c.otpLimits.updateOne({ _id }, { $inc: { count: -1 } });
-    console.error(`[otp] couldn't text ${phone}:`, (e as Error).message);
-    throw new HttpError(502, "Couldn't send the SMS right now. Please try again in a minute.");
-  }
+
+  const code = config.otpDevCode ?? String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await save({ codeHash: await bcrypt.hash(code, 8) });
+  console.log(`[otp] login code for ${phone}: ${code}`);
 }
 
 /** Check a code; it works once. Throws a 401/429 with a readable message otherwise. */
-export async function consumeOtp(c: Collections, phone: string, otp: string) {
+export async function consumeOtp(c: Collections, config: Config, phone: string, otp: string) {
   const _id = `student:${phone}`;
+  const expired = () => new HttpError(401, "Code expired, please ask for a new one");
   const rec = await c.otps.findOne({ _id });
-  if (!rec || rec.expiresAt < new Date()) throw new HttpError(401, "Code expired, please ask for a new one");
-  if (rec.attempts >= MAX_ATTEMPTS) throw new HttpError(429, "Too many wrong codes, please ask for a new one");
-  if (!(await bcrypt.compare(otp, rec.codeHash))) {
-    await c.otps.updateOne({ _id }, { $inc: { attempts: 1 } });
+  if (!rec || rec.expiresAt < new Date()) throw expired();
+  // Count the try before checking, so many guesses sent at once can't get past the limit.
+  const counted = await c.otps.updateOne(
+    { _id, createdAt: rec.createdAt, attempts: { $lt: MAX_ATTEMPTS } }, { $inc: { attempts: 1 } },
+  );
+  if (!counted.matchedCount) throw new HttpError(429, "Too many wrong codes, please ask for a new one");
+
+  if (rec.sessionId) {
+    if (!config.sms) throw expired();
+    const result = await config.sms.verify(rec.sessionId, otp).catch((e: Error) => {
+      console.error(`[otp] couldn't check the code for ${phone}:`, e.message);
+      throw new HttpError(502, "Couldn't check the code right now. Please try again.");
+    });
+    if (result === "expired") throw expired();
+    if (result === "wrong") throw new HttpError(401, "Wrong OTP");
+  } else if (!rec.codeHash || !(await bcrypt.compare(otp, rec.codeHash))) {
     throw new HttpError(401, "Wrong OTP");
   }
   // Delete only if still there, so two verify calls racing with the same code can't both pass.
-  const { deletedCount } = await c.otps.deleteOne({ _id, codeHash: rec.codeHash });
-  if (!deletedCount) throw new HttpError(401, "Code expired, please ask for a new one");
+  const { deletedCount } = await c.otps.deleteOne({ _id, createdAt: rec.createdAt });
+  if (!deletedCount) throw expired();
 }

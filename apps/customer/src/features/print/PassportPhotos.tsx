@@ -1,13 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Camera, X } from "lucide-react";
 import { toast } from "sonner";
-import {
-  api, MAX_PRINT_COPIES, MAX_PRINT_INSTRUCTIONS, PASSPORT_MAX_PX, PASSPORT_PER_SET, PRINT_DEPT_ID, PRINT_RATES, computePrintPrice, describePrint, formatPrice,
-  type PrintOptions,
-} from "@bit/shared";
-import { Button, Card, Input } from "@bit/ui";
-import { useCart } from "../cart/cartStore";
+import { MAX_PRINT_COPIES, PASSPORT_MAX_PX, PASSPORT_PER_SET, PRINT_RATES, computePrintPrice, formatPrice, passportOptions } from "@bit/shared";
+import { Button, Card } from "@bit/ui";
 import { CopiesStepper } from "./PrintOptions";
 
 /**
@@ -28,45 +23,27 @@ async function shrinkToJpeg(file: File): Promise<File> {
   return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "photo"}.jpg`, { type: "image/jpeg" });
 }
 
-/** Upload a photo, pick how many sets of 5, add to cart. */
-export function PassportPhotos({ closed }: { closed: boolean }) {
-  const navigate = useNavigate();
-  const add = useCart(s => s.add);
+/** Upload a photo and pick how many sets of 5. The page holds the choice, so it can add the photos and a PDF together. */
+export function PassportPhotos({ closed, photo, onPhoto, sets, onSets, onAdd, busy }: {
+  closed: boolean; photo: File | null; onPhoto: (f: File | null) => void;
+  sets: number; onSets: (n: number) => void; onAdd: () => void; busy?: boolean;
+}) {
   const input = useRef<HTMLInputElement>(null);
-  const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
-  const [sets, setSets] = useState(1);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const opts: PrintOptions = { color: "color", sides: "single", copies: sets, binding: "none", passport: true };
-  const total = computePrintPrice(1, opts).total;
+  const total = computePrintPrice(1, passportOptions(sets)).total;
 
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(() => {
+    if (!photo) return setPreview("");
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
 
   const pick = async (f?: File) => {
     if (!f) return;
     if (!f.type.startsWith("image/")) return toast.error("Choose a photo (JPG or PNG)");
-    try {
-      const jpeg = await shrinkToJpeg(f);
-      setPhoto(jpeg); setPreview(URL.createObjectURL(jpeg));
-    } catch (e) { toast.error((e as Error).message); }
-  };
-
-  const addToCart = async () => {
-    if (!photo || busy) return;
-    setBusy(true);
-    try {
-      const { fileId } = await api.uploadPrintFile(photo);
-      add({
-        productId: `print-${fileId}`, deptId: PRINT_DEPT_ID, price: total,
-        name: `${photo.name} · ${describePrint(1, opts)}`,
-        print: { fileName: photo.name, pages: 1, fileId, ...opts, ...(note.trim() && { instructions: note.trim() }) },
-      });
-      toast.success("Passport photos added to cart");
-      navigate("/cart");
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally { setBusy(false); }
+    try { onPhoto(await shrinkToJpeg(f)); }
+    catch (e) { toast.error((e as Error).message); }
   };
 
   return (
@@ -76,14 +53,14 @@ export function PassportPhotos({ closed }: { closed: boolean }) {
         <p className="text-sm font-semibold text-brand-dark">{formatPrice(PRINT_RATES.passportSet)} for {PASSPORT_PER_SET} pcs</p>
       </div>
       <p className="mt-1 text-xs text-muted">
-        Upload a clear front-facing photo on a plain light background. We crop it to passport size and print in colour.
+        Upload a passport size photo in jpeg format.
       </p>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-[8rem_1fr] sm:items-center">
         {photo ? (
           <div className="relative size-32">
-            <img src={preview} alt="Your photo" className="size-32 rounded-xl border border-line object-cover" />
-            <button type="button" aria-label="Remove photo" onClick={() => { setPhoto(null); setPreview(""); }}
+            <img src={preview || undefined} alt="Your photo" className="size-32 rounded-xl border border-line object-cover" />
+            <button type="button" aria-label="Remove photo" onClick={() => onPhoto(null)}
               className="absolute -top-2 -right-2 grid size-7 place-items-center rounded-full bg-card text-muted shadow-card hover:text-danger"><X className="size-4" /></button>
           </div>
         ) : (
@@ -93,11 +70,9 @@ export function PassportPhotos({ closed }: { closed: boolean }) {
           </button>
         )}
         <div className="grid gap-3">
-          <Input aria-label="Instructions for the photos" placeholder="Instructions (optional), e.g. white background"
-            maxLength={MAX_PRINT_INSTRUCTIONS} value={note} onChange={e => setNote(e.target.value)} />
-          <CopiesStepper label="Sets" hint={`${PASSPORT_PER_SET} photos per set · up to ${MAX_PRINT_COPIES}`} value={sets} onChange={setSets} />
-          <Button disabled={!photo || closed} loading={busy} onClick={addToCart}>
-            Add {sets * PASSPORT_PER_SET} photos · {formatPrice(total)}
+          <CopiesStepper label="Sets" hint={`${PASSPORT_PER_SET} photos per set · up to ${MAX_PRINT_COPIES}`} value={sets} onChange={onSets} />
+          <Button disabled={!photo || closed} loading={busy} onClick={onAdd}>
+            {sets * PASSPORT_PER_SET} photos · {formatPrice(total)}
           </Button>
         </div>
       </div>

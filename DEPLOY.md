@@ -40,10 +40,10 @@ git push -u origin master
    | `MONGODB_DB` | `bitbasket` |
    | `JWT_SECRET` | a **new** long random string (not the local one) |
    | `CLOUDINARY_URL` | Cloudinary → Dashboard → **API environment variable** (`cloudinary://…`). Product photo uploads |
-   | `FAST2SMS_API_KEY` | Fast2SMS → **Dev API** → API key. Sends students' login codes |
+   | `TWOFACTOR_API_KEY` | 2factor.in → API key. Sends students' login codes |
    | `PAYMENT_MODE` | `off` (cash on delivery only, until Cashfree is connected) |
 
-   Don't set `OTP_DEV_CODE` in production. Until `FAST2SMS_API_KEY` is set, every student's login code is `123456` (testing only: anyone can log in as any student).
+   Don't set `OTP_DEV_CODE` in production. Until `TWOFACTOR_API_KEY` is set, every student's login code is `123456` (testing only: anyone can log in as any student).
 4. Deploy. Copy the URL Render gives you, e.g. `https://bitbasket-api.onrender.com`, and check `https://bitbasket-api.onrender.com/api/health` shows `{"ok":true}`.
 
 The free Render plan sleeps after 15 minutes without traffic; the first request after that takes ~30–60 s.
@@ -58,7 +58,7 @@ The free Render plan sleeps after 15 minutes without traffic; the first request 
 ## 4. Check the outside services
 
 - **MongoDB Atlas → Network Access:** `0.0.0.0/0` must be there (Render's IP address changes).
-- **Fast2SMS:** keep some balance in the wallet; each login code is one SMS.
+- **2Factor:** keep some SMS balance; each login code is one SMS.
 - **Staff passwords:** accounts created before password login have none. Set the super admin's once with `pnpm --filter backend set-password <email>` (with `MONGODB_URI` pointing at the live database), then set everyone else's on the Staff page.
 
 ## Local development

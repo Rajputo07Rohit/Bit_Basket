@@ -64,7 +64,7 @@ export function authRoutes({ c, config }: Ctx) {
 
   r.post("/student/verify", async (req, res) => {
     const { phone, otp: code } = parse(z.object({ phone: phoneRule, otp }), req.body);
-    await consumeOtp(c, phone, code);
+    await consumeOtp(c, config, phone, code);
     // Older accounts (from email login) are matched by the phone on their profile.
     let doc = await c.users.findOne({ phone }, { sort: { _id: 1 } });
     if (!doc) {

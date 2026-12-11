@@ -17,7 +17,7 @@ import { seed } from "../src/seed";
 const OTP = "135790";
 const PW = "test-password-1";
 let app: Express;
-const texts: { phone: string; code: string }[] = [];
+const texts: string[] = [];
 let client: MongoClient;
 let c: Collections;
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -28,7 +28,7 @@ before(async () => {
   client = conn.client;
   await seed(conn.db, { staffPassword: PW });
   c = collections(conn.db);
-  app = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, sendOtp: (phone, code) => { texts.push({ phone, code }); }, payments: "simulated", paymentDelayMs: 0 });
+  app = createApp(c, { jwtSecret: "test-secret", sms: { send: async phone => { texts.push(phone); return `session-${phone}`; }, verify: async (_session, code) => (code === OTP ? "ok" : "wrong") }, payments: "simulated", paymentDelayMs: 0 });
 });
 after(async () => { await client?.close(); });
 
@@ -53,7 +53,7 @@ describe("student login and profile", () => {
     const r = await request(app).post("/api/auth/student/send-otp").send({ phone: "12345" }).expect(400);
     assert.match(r.body.error, /10-digit mobile/);
     await request(app).post("/api/auth/student/send-otp").send({ phone: "+91 98765 43210" }).expect(204);
-    assert.deepEqual(texts.at(-1), { phone: "9876543210", code: OTP });
+    assert.equal(texts.at(-1), "9876543210");
     await request(app).post("/api/auth/student/send-otp").send({ phone: "9876543210" }).expect(429);
   });
 
@@ -360,7 +360,7 @@ describe("print file storage", () => {
   });
 
   test("uploads pause when the database is nearly full", async () => {
-    const tiny = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, sendOtp: () => {}, storageLimitMb: 0.001 });
+    const tiny = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, storageLimitMb: 0.001 });
     const r = await upload(aarav, pdf(1), tiny).expect(507);
     assert.match(r.body.error, /storage is nearly full/);
   });

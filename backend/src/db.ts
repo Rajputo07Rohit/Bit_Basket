@@ -14,8 +14,8 @@ export type StaffDoc = Omit<Doc<Staff>, "hasPassword"> & {
   /** Tokens issued before this stop working (set when the password changes). */
   passwordChangedAt?: Date;
 };
-/** A student's SMS login code. `_id` is "student:<phone>". */
-export interface OtpDoc { _id: string; codeHash: string; createdAt: Date; expiresAt: Date; attempts: number }
+/** A student's SMS login code. `_id` is "student:<phone>". Sent by SMS: 2Factor's sessionId; otherwise our own codeHash. */
+export interface OtpDoc { _id: string; codeHash?: string; sessionId?: string; createdAt: Date; expiresAt: Date; attempts: number }
 /** How many codes a number was sent this hour (removed by a TTL index when the hour is up). */
 export interface OtpLimitDoc { _id: string; count: number; expiresAt: Date }
 /** Metadata on uploaded print PDFs (GridFS bucket "printFiles"). */

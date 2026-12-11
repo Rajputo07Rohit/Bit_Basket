@@ -19,7 +19,7 @@ SMS codes expire after 5 minutes and allow 5 wrong tries. One number can ask for
 
 ## Login codes by SMS
 
-Codes are sent through Fast2SMS's OTP route when `FAST2SMS_API_KEY` is set; without it they're only printed in the server log. The OTP route uses Fast2SMS's own approved message, so no DLT template registration is needed. If an SMS can't be sent, the student sees "Couldn't send the SMS" and can retry straight away.
+Codes are sent and checked by 2Factor (2factor.in) when `TWOFACTOR_API_KEY` is set, using the `OTP1` SMS template in that account. Without the key every code is `123456` (testing only). While `OTP_DEV_CODE` is set, no SMS is sent. If an SMS can't be sent, the student sees "Couldn't send the SMS" and can retry straight away.
 
 ## Tests
 

@@ -6,7 +6,7 @@ Campus delivery for BIT Mesra: print jobs, stationery, hostel essentials and foo
 | --- | --- | --- |
 | Shop | `apps/customer` | Students browse, order, upload PDFs to print, pay and track orders |
 | Admin | `apps/admin` | Staff manage orders, products, stock, print jobs, delivery, reports |
-| Backend | `backend` | Express + MongoDB API, SMS login codes (Fast2SMS) |
+| Backend | `backend` | Express + MongoDB API, SMS login codes (2Factor) |
 | Shared | `packages/` | Types, API client and UI components used by both apps |
 
 Students log in at `/login` with their mobile number and a 6-digit SMS code. Staff log in at `/admin/login` with email and password (a super admin sets these on the Staff page).
@@ -15,7 +15,7 @@ Students log in at `/login` with their mobile number and a 6-digit SMS code. Sta
 
 ```bash
 pnpm install
-cp backend/.env.example backend/.env   # fill in MongoDB, JWT secret, Fast2SMS key
+cp backend/.env.example backend/.env   # fill in MongoDB, JWT secret, 2Factor key
 pnpm seed                              # starter data
 pnpm dev:backend                       # API on :4000
 pnpm dev:admin                         # admin on :5174 (under /admin)

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { api, MAX_PRINT_FILE_MB, MAX_PRINT_INSTRUCTIONS, MAX_PRINT_PAGES, PRINT_DEPT_ID, computePrintPrice, describePrint, formatPrice, type PrintOptions as Opts } from "@bit/shared";
+import { api, MAX_PRINT_FILE_MB, MAX_PRINT_INSTRUCTIONS, MAX_PRINT_PAGES, PRINT_DEPT_ID, computePrintPrice, describePrint, formatPrice, passportOptions, type PrintOptions as Opts } from "@bit/shared";
 import { Button, Card, Input, Textarea } from "@bit/ui";
 import { useDeptMap } from "../hooks/useDepartments";
 import { useCart } from "../features/cart/cartStore";
@@ -29,11 +29,19 @@ export default function Print() {
   const [opts, setOpts] = useState<Opts>(DEFAULTS);
   const [askBinding, setAskBinding] = useState(false);
   const [instructions, setInstructions] = useState("");
-  /** Laminated sheets stay loose, so there's no binding to ask about. */
-  const next = () => (opts.laminate ? void addToCart() : setAskBinding(true));
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [sets, setSets] = useState(1);
   const closed = dept ? !dept.isOpen : false;
+  const photoTotal = photo ? computePrintPrice(1, passportOptions(sets)).total : 0;
   const total = computePrintPrice(pages, opts).total;
-  const ready = !!file && pages >= 1 && pages <= MAX_PRINT_PAGES && !closed;
+  const pdfReady = !!file && !reading && pages >= 1 && pages <= MAX_PRINT_PAGES;
+  // A PDF, passport photos, or both: everything chosen goes to the cart together.
+  const ready = !closed && (file ? pdfReady : !!photo);
+  const next = () => {
+    if (file && !pdfReady) return void toast.error(reading ? "Still reading your PDF, one moment" : "Enter how many pages of your PDF to print");
+    if (file) setAskBinding(true);
+    else void addToCart();
+  };
 
   const pick = async (f: File) => {
     if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") return toast.error("Please choose a PDF file");
@@ -48,24 +56,38 @@ export default function Print() {
     } finally { setReading(false); }
   };
 
-  /** Uploads the PDF (the shop prints from this copy), then adds the job to the cart. */
+  /** Uploads the PDF and/or photo (the shop prints from these copies), then adds them all to the cart. */
   const addToCart = async () => {
-    if (!file || !ready || uploading) return;
+    if (!ready || uploading) return;
     setUploading(true);
     try {
-      const { fileId, pages: filePages } = await api.uploadPrintFile(file);
-      if (filePages > 0 && pages > filePages) {
-        setPages(filePages);
-        toast.error(`This file has ${filePages} pages. Please check the page count.`);
-        return;
+      const jobs: Parameters<typeof add>[0][] = [];
+      if (file) {
+        const { fileId, pages: filePages } = await api.uploadPrintFile(file);
+        if (filePages > 0 && pages > filePages) {
+          setPages(filePages);
+          setAskBinding(false);
+          toast.error(`This file has ${filePages} pages. Please check the page count.`);
+          return;
+        }
+        jobs.push({
+          productId: `print-${fileId}`, deptId: PRINT_DEPT_ID, price: total,
+          name: `${file.name} · ${describePrint(pages, opts)}`,
+          print: { fileName: file.name, pages, fileId, ...opts, ...(instructions.trim() && { instructions: instructions.trim() }) },
+        });
       }
-      add({
-        productId: `print-${fileId}`, deptId: PRINT_DEPT_ID, price: total,
-        name: `${file.name} · ${describePrint(pages, opts)}`,
-        print: { fileName: file.name, pages, fileId, ...opts, ...(instructions.trim() && { instructions: instructions.trim() }) },
-      });
+      if (photo) {
+        const o = passportOptions(sets);
+        const { fileId } = await api.uploadPrintFile(photo);
+        jobs.push({
+          productId: `print-${fileId}`, deptId: PRINT_DEPT_ID, price: photoTotal,
+          name: `${photo.name} · ${describePrint(1, o)}`,
+          print: { fileName: photo.name, pages: 1, fileId, ...o },
+        });
+      }
+      jobs.forEach(add);
       setAskBinding(false);
-      toast.success("Print job added to cart");
+      toast.success(jobs.length > 1 ? "Print job and passport photos added to cart" : file ? "Print job added to cart" : "Passport photos added to cart");
       navigate("/cart");
     } catch (e) {
       toast.error((e as Error).message);
@@ -106,8 +128,8 @@ export default function Print() {
 
           <Card>
             <h2 className="mb-1 text-base font-bold">4 · Instructions <span className="font-normal text-muted">(optional)</span></h2>
-            <Textarea aria-label="Printing instructions" rows={3} maxLength={MAX_PRINT_INSTRUCTIONS}
-              placeholder="e.g. Print only pages 3–10, landscape, staple each chapter separately"
+            <Textarea aria-label="Printing instructions" rows={6} maxLength={MAX_PRINT_INSTRUCTIONS}
+              placeholder="Instruction- E.g.- Please specify page numbers for Colour and Black & White printing. For example: Pages 2, 4, 5, 7 – Colour; Pages 1, 3, 6, 8, 9, 10 – Black & White. Or any other instructions."
               hint={`${instructions.length}/${MAX_PRINT_INSTRUCTIONS} · The print shop reads this before printing.`}
               value={instructions} onChange={e => setInstructions(e.target.value)} />
           </Card>
@@ -115,21 +137,21 @@ export default function Print() {
 
         <Card className="lg:sticky lg:top-24">
           <h2 className="mb-3 text-base font-bold">5 · Review</h2>
-          <PriceSummary pages={pages} options={opts} />
-          <Button className="mt-4 hidden w-full lg:flex" disabled={!ready} loading={uploading && !askBinding} onClick={next}>{opts.laminate ? "Add to cart" : "Continue"} <ArrowRight className="size-4" /></Button>
+          <PriceSummary pages={pages} options={opts} photoSets={photo ? sets : 0} />
+          <Button className="mt-4 hidden w-full lg:flex" disabled={!ready} loading={uploading && !askBinding} onClick={next}>{!file && photo ? "Add to cart" : "Continue"} <ArrowRight className="size-4" /></Button>
           <p className="mt-3 flex items-start gap-2 text-xs text-muted"><ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-brand" /> Your file is only used for this print and deleted after delivery.</p>
         </Card>
       </div>
 
-      <PassportPhotos closed={closed} />
+      <PassportPhotos closed={closed} photo={photo} onPhoto={setPhoto} sets={sets} onSets={setSets} onAdd={next} busy={uploading && !askBinding} />
 
-      <BindingDialog open={askBinding} onOpenChange={o => !uploading && setAskBinding(o)} pages={pages} options={opts}
+      <BindingDialog open={askBinding} onOpenChange={o => !uploading && setAskBinding(o)} pages={pages} options={opts} extra={photoTotal}
         onChange={binding => setOpts({ ...opts, binding })} onConfirm={addToCart} loading={uploading} />
 
       {/* Sticky action bar on phones and tablets */}
       <MobileActionBar className="md:block md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
-        <div className="shrink-0"><p className="text-[11px] text-muted">Total</p><p className="font-display text-lg font-extrabold tabular-nums">{formatPrice(total)}</p></div>
-        <Button className="flex-1" disabled={!ready} loading={uploading && !askBinding} onClick={next}>{!file ? "Upload a PDF first" : opts.laminate ? "Add to cart" : "Continue"} {file && <ArrowRight className="size-4" />}</Button>
+        <div className="shrink-0"><p className="text-[11px] text-muted">Total</p><p className="font-display text-lg font-extrabold tabular-nums">{formatPrice(total + photoTotal)}</p></div>
+        <Button className="flex-1" disabled={!ready} loading={uploading && !askBinding} onClick={next}>{file ? "Continue" : photo ? "Add to cart" : "Upload a PDF first"} {(file || photo) && <ArrowRight className="size-4" />}</Button>
       </MobileActionBar>
     </div>
   );

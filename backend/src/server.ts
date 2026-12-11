@@ -3,7 +3,7 @@ import { collections, connect, ensureIndexes } from "./db";
 import { env } from "./env";
 import { expireUnpaidOrders } from "./orders";
 import { sweepUnorderedFiles } from "./printFiles";
-import { createFast2SmsSender } from "./sms";
+import { createTwoFactorOtp } from "./sms";
 import { parseCloudinaryUrl } from "./cloudinary";
 
 const { client, db } = await connect(env.mongoUri, env.dbName).catch((e: Error) => {
@@ -22,8 +22,8 @@ if (!(await c.staff.countDocuments())) {
   console.warn("The database has no staff yet. Run `pnpm --filter backend seed` to load the starter data.");
 }
 
-const sms = env.fast2smsApiKey ? createFast2SmsSender({ apiKey: env.fast2smsApiKey }) : undefined;
-console.log(sms ? `SMS: student login codes are sent via ${sms.describe}` : "SMS: FAST2SMS_API_KEY is not set, so student login codes are only printed in this log.");
+const sms = env.twoFactorApiKey ? createTwoFactorOtp({ apiKey: env.twoFactorApiKey }) : undefined;
+console.log(sms ? "SMS: student login codes are sent via 2Factor" : "SMS: TWOFACTOR_API_KEY is not set, so student login codes are only printed in this log.");
 
 const cloudinary = parseCloudinaryUrl(env.cloudinaryUrl);
 if (env.cloudinaryUrl && !cloudinary) console.error("CLOUDINARY_URL should look like cloudinary://<api key>:<api secret>@<cloud name>");
@@ -31,7 +31,7 @@ console.log(cloudinary ? `Photos: product photos upload to Cloudinary (${cloudin
 
 const app = createApp(c, {
   jwtSecret: env.jwtSecret, otpDevCode: env.otpDevCode, corsOrigins: env.corsOrigins, payments: env.payments,
-  storageLimitMb: env.storageLimitMb, sendOtp: sms?.sendOtp, cloudinary,
+  storageLimitMb: env.storageLimitMb, sms, cloudinary,
 });
 
 // Release stock held by online orders that were never paid.
@@ -45,7 +45,7 @@ void fileSweep();
 const server = app.listen(env.port, () => {
   console.log(`BitBasket API on http://localhost:${env.port} (database "${env.dbName}")`);
   if (env.payments === "simulated") console.log("PAYMENT_MODE=simulated: UPI/card payments are approved without a real gateway.");
-  if (env.otpDevCode) console.log("WARNING: every student login code is the same fixed test code. Set FAST2SMS_API_KEY (and remove OTP_DEV_CODE) before real use.");
+  if (env.otpDevCode) console.log("WARNING: every student login code is the same fixed test code. Set TWOFACTOR_API_KEY (and remove OTP_DEV_CODE) before real use.");
 });
 
 const shutdown = () => { clearInterval(sweeper); clearInterval(fileSweeper); server.close(() => client.close().then(() => process.exit(0))); };

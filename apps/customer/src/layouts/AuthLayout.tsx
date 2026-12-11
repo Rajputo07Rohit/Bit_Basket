@@ -13,7 +13,7 @@ export function AuthLayout() {
   return (
     <div className="flex min-h-dvh bg-card">
       <aside className="relative hidden w-1/2 max-w-2xl flex-col justify-between overflow-hidden bg-linear-to-br from-brand-light via-brand to-brand-dark p-10 text-white lg:flex xl:p-14">
-        <Logo className="[&_span.text-brand]:text-accent" markClassName="size-10 ring-2 ring-white/30 rounded-xl" />
+        <Logo className="[&_span.text-brand]:text-accent" markClassName="size-10 ring-2 ring-white/30 rounded-[23%]" />
         <div>
           <h2 className="font-display text-4xl leading-[1.1] font-extrabold xl:text-5xl">Campus essentials,<br />delivered to <span className="text-accent">your room.</span></h2>
           <p className="mt-3 max-w-md text-base opacity-90">No more walking to the shop between classes. Order in a few taps, track it live.</p>

@@ -11,6 +11,9 @@ export const BINDING_LABEL: Record<PrintBinding, string> = {
   none: "Loose", staple: "Staple", tape: "Tape binding", spiral: "Spiral binding",
 };
 
+/** A passport photo job: always colour, priced per set. */
+export const passportOptions = (sets: number): PrintOptions => ({ color: "color", sides: "single", copies: sets, binding: "none", passport: true });
+
 /** Sheets of paper a job uses (2-sided puts two pages on a sheet). */
 export const sheetsFor = (pages: number, o: PrintOptions) =>
   (o.sides === "double" ? Math.ceil(pages / 2) : pages) * o.copies;
