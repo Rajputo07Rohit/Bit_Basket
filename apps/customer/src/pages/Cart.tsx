@@ -8,6 +8,7 @@ import { CartGroup } from "../features/cart/CartGroup";
 import { BillDetails } from "../features/cart/BillDetails";
 import { useCartSummary } from "../features/cart/useCartSummary";
 import { PageHeader } from "../layouts/PageHeader";
+import { MobileActionBar } from "../layouts/MobileActionBar";
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -56,12 +57,10 @@ export default function Cart() {
         </Card>
       </div>
 
-      <div className="fixed inset-x-0 bottom-[4.5rem] z-20 border-t border-line/70 bg-card/95 px-4 py-3 backdrop-blur-lg md:hidden">
-        <div className="mx-auto flex max-w-xl items-center gap-3">
-          <div className="shrink-0"><p className="text-[11px] text-muted">To pay</p><p className="font-display text-lg font-extrabold tabular-nums">{formatPrice(s.total)}</p></div>
-          <div className="flex-1">{checkout}</div>
-        </div>
-      </div>
+      <MobileActionBar>
+        <div className="shrink-0"><p className="text-[11px] text-muted">To pay</p><p className="font-display text-lg font-extrabold tabular-nums">{formatPrice(s.total)}</p></div>
+        <div className="flex-1">{checkout}</div>
+      </MobileActionBar>
 
       <ConfirmDialog open={confirmClear} onOpenChange={setConfirmClear} danger title="Clear your cart?"
         message="All items, including print jobs, will be removed." confirmLabel="Clear cart"

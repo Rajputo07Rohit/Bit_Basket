@@ -6,10 +6,18 @@ import type {
 /** Documents use the app's string ids as `_id`, so API ids and Mongo ids are the same value. */
 type Doc<T extends { id: string }> = Omit<T, "id"> & { _id: string };
 
-/** Staff log in with an emailed code; there are no passwords. */
-export type StaffDoc = Doc<Staff>;
-/** `_id` is "staff:<email>" or "student:<email>". */
+/** Staff log in with email and password (bcrypt hash; never sent to the browser). */
+export type StaffDoc = Omit<Doc<Staff>, "hasPassword"> & {
+  passwordHash?: string;
+  /** Wrong passwords in a row; 5 locks the account for 15 minutes. */
+  loginFails?: number; lockedUntil?: Date;
+  /** Tokens issued before this stop working (set when the password changes). */
+  passwordChangedAt?: Date;
+};
+/** A student's SMS login code. `_id` is "student:<phone>". */
 export interface OtpDoc { _id: string; codeHash: string; createdAt: Date; expiresAt: Date; attempts: number }
+/** How many codes a number was sent this hour (removed by a TTL index when the hour is up). */
+export interface OtpLimitDoc { _id: string; count: number; expiresAt: Date }
 /** Metadata on uploaded print PDFs (GridFS bucket "printFiles"). */
 export interface PrintFileMeta {
   userId: string; pages: number; contentType: string; jobId?: string;
@@ -32,6 +40,7 @@ export function collections(db: Db) {
     dailyStats: db.collection<{ _id: string; byDept: DayStat["byDept"] }>("dailyStats"),
     settings: db.collection<Settings & { _id: string }>("settings"),
     otps: db.collection<OtpDoc>("otps"),
+    otpLimits: db.collection<OtpLimitDoc>("otpLimits"),
     counters: db.collection<{ _id: string; seq: number }>("counters"),
     printFiles: new GridFSBucket(db, { bucketName: "printFiles" }),
     /** Database size figures (dataSize, indexSize…) for the storage guard. */
@@ -42,19 +51,28 @@ export function collections(db: Db) {
 export type Collections = ReturnType<typeof collections>;
 
 export async function ensureIndexes(c: Collections) {
+  // Email used to be every student's unique login; now it's optional. Swap the old index for one
+  // that ignores accounts without an email.
+  const old = (await c.users.indexes().catch(() => [])).find(i => i.name === "email_1" && !i.partialFilterExpression);
+  if (old) await c.users.dropIndex("email_1");
+  await c.users.createIndex({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: "string" } } });
   await Promise.all([
     c.products.createIndex({ slug: 1 }, { unique: true }),
     c.products.createIndex({ departmentId: 1 }),
     c.orders.createIndex({ orderNo: 1 }, { unique: true }),
     c.orders.createIndex({ createdAt: -1 }),
     c.orders.createIndex({ status: 1 }),
+    // Live board, new-order bell and delivery lists: filter by status, newest first.
+    c.orders.createIndex({ status: 1, createdAt: -1 }),
     c.orders.createIndex({ groupId: 1 }),
-    c.users.createIndex({ email: 1 }, { unique: true }),
+    // Students log in by phone. Older accounts also have an email; new ones don't.
+    c.users.createIndex({ phone: 1 }),
     c.staff.createIndex({ email: 1 }, { unique: true }),
     c.stockMovements.createIndex({ productId: 1, at: -1 }),
     c.auditLog.createIndex({ at: -1 }),
     c.printJobs.createIndex({ createdAt: -1 }),
     c.otps.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    c.otpLimits.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     c.orders.createIndex({ userId: 1, createdAt: -1 }),
     c.printJobs.createIndex({ orderId: 1 }),
     c.printFileDocs.createIndex({ "metadata.userId": 1, uploadDate: -1 }),

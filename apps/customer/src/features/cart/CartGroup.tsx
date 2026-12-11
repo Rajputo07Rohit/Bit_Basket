@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Clock, FileText, Trash2 } from "lucide-react";
+import { Camera, Clock, FileText, Trash2 } from "lucide-react";
 import { DEPT_EMOJI, formatPrice, productEmoji, type Department, type Product } from "@bit/shared";
 import { QuantityStepper, cn } from "@bit/ui";
 import { useCart, type Line } from "./cartStore";
@@ -44,7 +44,7 @@ export function CartGroup({ dept, lines, products }: { dept?: Department; lines:
           return (
             <li key={l.productId} className={cn("flex gap-3 px-4 py-3", issue?.blocking && "bg-danger/5")}>
               <span className={cn("grid size-14 shrink-0 place-items-center rounded-xl text-2xl", l.print ? "bg-print/10 text-print" : "bg-surface")}>
-                {l.print ? <FileText className="size-6" /> : emoji}
+                {l.print?.passport ? <Camera className="size-6" /> : l.print ? <FileText className="size-6" /> : emoji}
               </span>
               <div className="min-w-0 flex-1">
                 {l.slug ? <Link to={`/p/${l.slug}`} className="line-clamp-2 text-sm font-medium hover:underline">{name}</Link>
@@ -52,6 +52,7 @@ export function CartGroup({ dept, lines, products }: { dept?: Department; lines:
                 <p className="text-xs text-muted">
                   {l.print ? l.name.split(" · ").slice(1).join(" · ") : `${formatPrice(l.price)}${p?.unit ? ` · ${p.unit}` : ""}`}
                 </p>
+                {l.print?.instructions && <p className="mt-0.5 line-clamp-2 text-xs text-ink/80 italic">“{l.print.instructions}”</p>}
                 {issue && <p className="mt-1 text-xs font-semibold text-danger">{issue.message}</p>}
               </div>
               <div className="flex shrink-0 flex-col items-end justify-between gap-2">

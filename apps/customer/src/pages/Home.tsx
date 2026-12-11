@@ -1,10 +1,10 @@
 import { Link } from "react-router-dom";
 import { ChevronRight, FileUp, Flame, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
-import { Skeleton, SkeletonCard, ErrorState } from "@bit/ui";
+import { Skeleton, ErrorState } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 import { useDeptMap } from "../hooks/useDepartments";
-import { useProducts, useStore99 } from "../hooks/useProducts";
+import { useProducts } from "../hooks/useProducts";
 import { useMyOrders } from "../hooks/useOrders";
 import { CategoryTile } from "../features/catalog/CategoryTile";
 import { ProductCard } from "../features/catalog/ProductCard";
@@ -40,9 +40,6 @@ export default function Home() {
   const depts = useDeptMap();
   const products = useProducts();
   const orders = useMyOrders();
-  const store99 = useStore99();
-
-  const store99Preview = (store99.data ?? []).filter(p => p.stock > 0).slice(0, 10);
   // "Buy again": products from past delivered orders, most recent first.
   const boughtIds = [...new Set((orders.data ?? [])
     .filter(o => o.status === "delivered")
@@ -60,7 +57,7 @@ export default function Home() {
 
         {orders.data && <ActiveOrderCard orders={orders.data} deptMap={depts.map} />}
 
-        <div className="grid gap-3 md:grid-cols-2 md:gap-4">
+        <div className="grid gap-3 md:gap-4">
           {/* Print hero: the most common student task, two taps from Home */}
           <Link to="/print" className="group relative overflow-hidden rounded-card bg-linear-to-br from-brand-light via-brand to-brand-dark p-5 text-white shadow-float md:p-6">
             <p className="text-xs font-semibold tracking-wide uppercase opacity-90">Print & deliver</p>
@@ -72,13 +69,6 @@ export default function Home() {
             <span aria-hidden className="pointer-events-none absolute -right-5 -bottom-6 text-[5.5rem] leading-none opacity-95 transition-transform group-hover:-rotate-6 sm:text-[7rem] md:text-[8rem]">🖨️</span>
           </Link>
 
-          <Link to="/store-99" className="group relative hidden overflow-hidden rounded-card bg-accent p-6 text-on-accent md:block">
-            <p className="text-xs font-semibold tracking-wide uppercase opacity-80">Pocket-friendly</p>
-            <p className="mt-1 font-display text-2xl leading-tight font-extrabold">Everything<br />under ₹99</p>
-            <p className="mt-1 text-sm">Snacks, stationery, chai and more</p>
-            <span className="mt-4 inline-flex items-center gap-1 rounded-xl bg-on-accent px-4 py-2 text-sm font-bold text-accent">Shop ₹99 Store <ChevronRight className="size-4" /></span>
-            <span aria-hidden className="pointer-events-none absolute -right-2 -bottom-10 font-display text-[9rem] leading-none font-black opacity-15">99</span>
-          </Link>
         </div>
       </div>
 
@@ -93,18 +83,6 @@ export default function Home() {
             </div>
           )}
       </section>
-
-      {!store99.isError && (store99.isPending || store99Preview.length > 0) && (
-        <section>
-          <SectionHead to="/store-99" sub="Everything at ₹99 or less"
-            title={<><span className="rounded-lg bg-accent px-1.5 py-0.5 text-base font-black text-on-accent">₹99</span> Store</>} />
-          <Rail>
-            {store99.isPending
-              ? Array.from({ length: 5 }, (_, i) => <div key={i} className={RAIL_ITEM}><SkeletonCard /></div>)
-              : store99Preview.map(p => <ProductCard key={p.id} product={p} dept={depts.map[p.departmentId]} className={RAIL_ITEM} />)}
-          </Rail>
-        </section>
-      )}
 
       {buyAgain.length > 0 && (
         <section>

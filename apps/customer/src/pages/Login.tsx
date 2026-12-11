@@ -3,44 +3,33 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Mail, Sparkles, ArrowRight } from "lucide-react";
+import { Smartphone, Sparkles, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
-import { api, USE_MOCK } from "@bit/shared";
+import { api, DEMO_PHONE, USE_MOCK } from "@bit/shared";
 import { Button, Input } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 
-const DEMO_EMAIL = "21bcs1234@bitmesra.ac.in";
-
-// Any email: the server decides whether it's a student (shop) or staff (admin app).
+// Same cleanup as the server: spaces, dashes and a +91 or 0 in front are fine.
 const schema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  phone: z.string()
+    .transform(s => s.replace(/[\s-]/g, "").replace(/^(\+?91|0)(?=\d{10}$)/, ""))
+    .pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number")),
 });
-type Form = z.infer<typeof schema>;
+type Form = z.input<typeof schema>;
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { pendingEmail, setPendingEmail } = useAuth();
-  const { register, handleSubmit, formState: { errors } } = useForm<Form>({
-    resolver: zodResolver(schema), defaultValues: { email: pendingEmail },
+  const { pendingPhone, setPendingPhone } = useAuth();
+  const { register, handleSubmit, formState: { errors } } = useForm<Form, unknown, z.output<typeof schema>>({
+    resolver: zodResolver(schema), defaultValues: { phone: pendingPhone },
   });
 
-  /** Staff are sent to the admin app's login; students get a code here. */
   const send = useMutation({
-    mutationFn: async (email: string) => {
-      const { kind } = await api.identify(email);
-      if (kind === "staff") await api.staffLogin(email);
-      else await api.sendOtp(email);
-      return kind;
-    },
-    onSuccess: (kind, email) => {
-      if (kind === "staff") {
-        // Full page load: the admin app is a separate app on the same site.
-        window.location.assign(`/admin/login?email=${encodeURIComponent(email)}&sent=1`);
-        return;
-      }
-      setPendingEmail(email);
-      toast.success("OTP sent to your college email");
+    mutationFn: (phone: string) => api.sendOtp(phone),
+    onSuccess: (_d, phone) => {
+      setPendingPhone(phone);
+      toast.success("OTP sent by SMS");
       navigate("/verify", { state: location.state });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -49,21 +38,21 @@ export default function Login() {
   return (
     <div className="flex flex-1 flex-col">
       <h1 className="text-3xl font-extrabold">Hey there 👋</h1>
-      <p className="mt-1.5 text-sm text-muted">Enter your email and we'll send you a 6-digit login code. No password needed.</p>
+      <p className="mt-1.5 text-sm text-muted">Enter your mobile number and we'll text you a 6-digit login code.</p>
 
-      <form onSubmit={handleSubmit(v => send.mutate(v.email))} className="mt-8 flex flex-col gap-4" noValidate>
-        <Input label="Email" type="email" inputMode="email" autoComplete="email" autoFocus
-          placeholder="you@example.com"
-          error={errors.email?.message} {...register("email")} />
-        <Button type="submit" loading={send.isPending && send.variables !== DEMO_EMAIL} className="w-full">
-          <Mail className="size-4" /> Continue
+      <form onSubmit={handleSubmit(v => send.mutate(v.phone))} className="mt-8 flex flex-col gap-4" noValidate>
+        <Input label="Mobile number" type="tel" inputMode="numeric" autoComplete="tel-national" autoFocus
+          placeholder="98765 43210" maxLength={14}
+          error={errors.phone?.message} {...register("phone")} />
+        <Button type="submit" loading={send.isPending && send.variables !== DEMO_PHONE} className="w-full">
+          <Smartphone className="size-4" /> Send OTP
         </Button>
       </form>
 
       {USE_MOCK && (
         <>
           <div className="my-6 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>
-          <button type="button" onClick={() => send.mutate(DEMO_EMAIL)} disabled={send.isPending}
+          <button type="button" onClick={() => send.mutate(DEMO_PHONE)} disabled={send.isPending}
             className="group flex items-center gap-3 rounded-2xl border border-dashed border-brand/40 bg-brand-soft/50 p-3.5 text-left transition-colors hover:bg-brand-soft disabled:opacity-60">
             <span className="grid size-10 place-items-center rounded-xl bg-card text-brand shadow-card"><Sparkles className="size-5" /></span>
             <span className="flex-1">
@@ -75,7 +64,8 @@ export default function Login() {
         </>
       )}
 
-      <p className="mt-auto pt-10 text-center text-xs text-muted">Staff: use the email your admin added for you.</p>
+      {/* Full page load: the admin app is a separate app on the same site. */}
+      <p className="mt-auto pt-10 text-center text-xs text-muted">Staff? <a href="/admin/login" className="font-medium text-brand">Log in to the admin app</a></p>
     </div>
   );
 }

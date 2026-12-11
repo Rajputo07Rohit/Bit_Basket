@@ -31,11 +31,12 @@ export interface Order {
   createdAt: string;
   assignedTo?: string;
   /** Filled in by the backend for staff screens. */
-  customer?: { name: string; phone: string; email: string };
+  customer?: { name: string; phone: string; email?: string };
 }
 
 export interface User {
-  id: string; email: string; name: string; rollNo: string;
+  /** Students log in with `phone` (an SMS code). Only accounts from before that have an email. */
+  id: string; email?: string; name: string; rollNo: string;
   hostel: string; room: string; phone: string;
   codBlocked?: boolean;
   /** Admin list only: non-cancelled orders and their total (paise). */
@@ -47,11 +48,20 @@ export type StaffRole = "super_admin" | "manager" | "dept_staff" | "delivery";
 export interface Staff {
   id: string; name: string; email: string; role: StaffRole;
   departmentIds: string[]; phone: string; isActive: boolean;
+  /** False until a super admin sets a password; the account can't log in until then. */
+  hasPassword?: boolean;
 }
 
 export interface PrintOptions {
   color: "bw" | "color"; sides: "single" | "double";
   copies: number; binding: PrintBinding;
+  /** Laminate every printed sheet (charged per sheet; sheets stay loose). */
+  laminate?: boolean;
+  /**
+   * Passport-size photos from an uploaded photo instead of a PDF. `copies` is the number of
+   * sets (PASSPORT_PER_SET pieces each); pages is 1.
+   */
+  passport?: boolean;
 }
 
 /** "none" means loose sheets. */
@@ -63,6 +73,8 @@ export interface PrintJob {
   status: "queued" | "printing" | "printed"; createdAt: string;
   /** Uploaded PDF (real backend only); removed after delivery or cancellation. */
   fileId?: string;
+  /** The student's note for the print shop. */
+  instructions?: string;
   /** Admin list only. */
   orderNo?: string; orderStatus?: OrderStatus;
 }
@@ -123,6 +135,8 @@ export interface PrintLineInfo extends PrintOptions {
   fileName: string; pages: number;
   /** Id of the uploaded PDF (real backend only). */
   fileId?: string;
+  /** Note for the print shop, e.g. "only pages 3–10" or "landscape". */
+  instructions?: string;
 }
 
 /** A cart line. Print jobs carry `print` and a productId starting with "print-". */

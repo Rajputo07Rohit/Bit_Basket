@@ -6,6 +6,7 @@ import { assertDeptAccess, deptScope, requireRole, ROLES } from "../auth";
 import { audit, type Ctx } from "../context";
 import { newId, out } from "../db";
 import { badRequest, HttpError, notFound, nowIso, parse } from "../http";
+import { signUpload } from "../cloudinary";
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
 const paise = z.number().int().min(0);
@@ -35,7 +36,6 @@ const productBody = z.object({
 const productQuery = z.object({
   dept: z.string().optional(), q: z.string().optional(),
   includeInactive: z.enum(["true", "false"]).optional(),
-  maxPrice: z.coerce.number().int().optional(),
   goodsOnly: z.enum(["true", "false"]).optional(),
 });
 
@@ -46,7 +46,7 @@ const stockBody = z.object({
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export function catalogRoutes({ c }: Ctx) {
+export function catalogRoutes({ c, config }: Ctx) {
   const r = Router();
 
   // ── Departments (read is public: the storefront needs it too)
@@ -72,7 +72,6 @@ export function catalogRoutes({ c }: Ctx) {
       const d = await c.departments.findOne({ $or: [{ _id: q.dept }, { slug: q.dept as never }] });
       filter.departmentId = d?._id ?? "__none__";
     }
-    if (q.maxPrice != null) filter.price = { $lte: q.maxPrice };
     if (q.goodsOnly === "true") filter.stock = { $lt: 9999 };
     const needle = q.q?.trim().toLowerCase();
     if (needle) filter.$or = [{ name: { $regex: escapeRe(needle), $options: "i" } }, { tags: { $regex: escapeRe(needle) } }];
@@ -83,6 +82,12 @@ export function catalogRoutes({ c }: Ctx) {
     const p = await c.products.findOne({ $or: [{ _id: req.params.idOrSlug }, { slug: req.params.idOrSlug }] });
     if (!p || (!p.isActive && !req.staff)) throw notFound("Product");
     res.json(out(p));
+  });
+
+  /** Signs one product-photo upload; the browser then sends the photo straight to Cloudinary. */
+  r.post("/product-images/sign", requireRole(ROLES.OPS), (_req, res) => {
+    if (!config.cloudinary) throw new HttpError(503, "Photo upload isn't set up yet (CLOUDINARY_URL is missing on the server).");
+    res.json(signUpload(config.cloudinary));
   });
 
   r.post("/products", requireRole(ROLES.OPS), async (req, res) => {

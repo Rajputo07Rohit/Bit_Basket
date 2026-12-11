@@ -1,5 +1,5 @@
 import { fakerEN_IN as faker } from "@faker-js/faker";
-import { HOSTELS } from "../constants";
+import { DEMO_PHONE, HOSTELS } from "../constants";
 import type { User } from "../types";
 
 faker.seed(2026);
@@ -7,7 +7,7 @@ faker.seed(2026);
 /** The logged-in demo student. */
 export const demoUser: User = {
   id: "u1", email: "21bcs1234@bitmesra.ac.in", name: "Aarav Sharma", rollNo: "BTECH/10234/21",
-  hostel: "Hostel 5", room: "204", phone: "9876543210",
+  hostel: "Hostel 5", room: "204", phone: DEMO_PHONE,
 };
 
 const branches = ["bcs", "bec", "bee", "bme", "bce", "bph", "bch"];

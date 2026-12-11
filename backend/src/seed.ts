@@ -6,6 +6,7 @@
  *
  * Sample timestamps are shifted so the newest sample order was placed about 10 minutes ago.
  */
+import { randomBytes } from "node:crypto";
 import type { Db } from "mongodb";
 import { departments } from "@bit/shared/mock/departments";
 import { products } from "@bit/shared/mock/products";
@@ -17,11 +18,18 @@ import { stats } from "@bit/shared/mock/stats";
 import { COD_LIMIT, DELIVERY_FEE, MIN_ORDER } from "@bit/shared/constants";
 import { collections, ensureIndexes, type Collections } from "./db";
 import { ymd } from "./http";
+import { hashPassword } from "./passwords";
 
 
 const toDoc = <T extends { id: string }>({ id, ...rest }: T) => ({ _id: id, ...rest });
 
-export async function seed(db: Db, { now = new Date(), adminEmail }: { now?: Date; adminEmail?: string } = {}) {
+/**
+ * `adminPassword` is the super admin's; `staffPassword` (tests) is given to every sample staff
+ * member. Staff without one can't log in until a super admin sets it on the Staff page.
+ */
+export async function seed(db: Db, { now = new Date(), adminEmail, adminPassword, staffPassword }: {
+  now?: Date; adminEmail?: string; adminPassword?: string; staffPassword?: string;
+} = {}) {
   const c: Collections = collections(db);
   const newest = Math.max(...orders.map(o => new Date(o.createdAt).getTime()));
   const shiftMs = now.getTime() - 10 * 60_000 - newest;
@@ -44,7 +52,13 @@ export async function seed(db: Db, { now = new Date(), adminEmail }: { now?: Dat
   // adminEmail (ADMIN_EMAIL when run as a script) replaces the sample super admin's address,
   // so login codes reach a real inbox. Tests leave it unset.
   adminEmail = adminEmail?.trim().toLowerCase() || undefined;
-  await c.staff.insertMany(staff.map(s => toDoc(s.role === "super_admin" && adminEmail ? { ...s, email: adminEmail } : s)));
+  const shared = staffPassword ? await hashPassword(staffPassword) : undefined;
+  const admin = adminPassword ? await hashPassword(adminPassword) : shared;
+  await c.staff.insertMany(staff.map(s => {
+    const isAdmin = s.role === "super_admin";
+    const passwordHash = isAdmin ? admin : shared;
+    return { ...toDoc(isAdmin && adminEmail ? { ...s, email: adminEmail } : s), ...(passwordHash && { passwordHash }) };
+  }));
   const maxNo = Math.max(...orders.map(o => Number(o.orderNo.slice(2))));
   await c.counters.insertOne({ _id: "orderNo", seq: maxNo });
   await c.settings.insertOne({ _id: "global", deliveryFee: DELIVERY_FEE, minOrder: MIN_ORDER, codLimit: COD_LIMIT, announcement: "" });
@@ -61,10 +75,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (existing && !reset) {
       console.log(`Database "${env.dbName}" already has data. Run with --reset to wipe it and reload the starter data.`);
     } else {
-      await seed(db, { adminEmail: process.env.ADMIN_EMAIL });
+      const given = process.env.ADMIN_PASSWORD;
+      const adminPassword = given || randomBytes(9).toString("base64url");
+      await seed(db, { adminEmail: process.env.ADMIN_EMAIL, adminPassword });
       console.log(`Seeded "${env.dbName}".`);
-      console.log(`  Super admin: ${process.env.ADMIN_EMAIL || "admin@bitbasket.in"} (logs in with a code sent to that email)`);
-      console.log("  Add other staff emails on the admin Staff page.");
+      console.log(`  Super admin: ${process.env.ADMIN_EMAIL || "admin@bitbasket.in"}, password ${given ? "from ADMIN_PASSWORD" : adminPassword}`);
+      console.log("  Set the other staff members' passwords on the admin Staff page.");
     }
   } finally {
     await client.close();

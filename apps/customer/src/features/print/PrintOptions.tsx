@@ -26,7 +26,7 @@ function Segmented<T extends string>({ value, onChange, options, label }: {
   );
 }
 
-/** Step 2: colour and sides. */
+/** Step 2: colour, sides and lamination. */
 export function PrintOptions({ value, onChange }: { value: Opts; onChange: (v: Opts) => void }) {
   const set = <K extends keyof Opts>(k: K, v: Opts[K]) => onChange({ ...value, [k]: v });
   return (
@@ -36,23 +36,30 @@ export function PrintOptions({ value, onChange }: { value: Opts; onChange: (v: O
         { value: "color", title: "🌈 Colour", sub: `${formatPrice(PRINT_RATES.color)}/page` },
       ]} />
       <Segmented label="Sides" value={value.sides} onChange={v => set("sides", v)} options={[
-        { value: "single", title: "Single-sided" },
-        { value: "double", title: "Double-sided", sub: `Save ${Math.round((1 - PRINT_RATES.doubleSideFactor) * 100)}%` },
+        { value: "single", title: "Single-sided", sub: `${formatPrice(PRINT_RATES[value.color])}/page` },
+        { value: "double", title: "Double-sided", sub: `${formatPrice(PRINT_RATES.doubleSheet[value.color])}/sheet (2 pages)` },
       ]} />
+      <Segmented label="Lamination" value={value.laminate ? "yes" : "no"} onChange={v => onChange({ ...value, laminate: v === "yes", binding: "none" })} options={[
+        { value: "no", title: "No lamination" },
+        { value: "yes", title: "✨ Laminate", sub: `${formatPrice(PRINT_RATES.lamination)}/A4 sheet` },
+      ]} />
+      {value.laminate && <p className="-mt-3 text-xs text-muted">Every printed sheet is laminated and handed over loose (no binding).</p>}
     </div>
   );
 }
 
 /** Step 3: number of copies. */
-export function CopiesStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+export function CopiesStepper({ value, onChange, label = "Copies", hint = `Up to ${MAX_PRINT_COPIES}` }: {
+  value: number; onChange: (n: number) => void; label?: string; hint?: string;
+}) {
   return (
     <div className="flex items-center justify-between">
-      <div><p className="text-sm font-bold">Copies</p><p className="text-xs text-muted">Up to {MAX_PRINT_COPIES}</p></div>
+      <div><p className="text-sm font-bold">{label}</p><p className="text-xs text-muted">{hint}</p></div>
       <div className="inline-flex h-11 items-center rounded-xl border-2 border-line bg-card">
-        <button type="button" aria-label="Fewer copies" disabled={value <= 1} onClick={() => onChange(value - 1)}
+        <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} disabled={value <= 1} onClick={() => onChange(value - 1)}
           className="grid h-full w-11 place-items-center text-brand disabled:text-muted"><Minus className="size-4" strokeWidth={3} /></button>
         <span className="w-8 text-center font-display text-lg font-bold tabular-nums" aria-live="polite">{value}</span>
-        <button type="button" aria-label="More copies" disabled={value >= MAX_PRINT_COPIES} onClick={() => onChange(value + 1)}
+        <button type="button" aria-label={`More ${label.toLowerCase()}`} disabled={value >= MAX_PRINT_COPIES} onClick={() => onChange(value + 1)}
           className="grid h-full w-11 place-items-center text-brand disabled:text-muted"><Plus className="size-4" strokeWidth={3} /></button>
       </div>
     </div>

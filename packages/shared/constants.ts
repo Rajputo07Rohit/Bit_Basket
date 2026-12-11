@@ -3,8 +3,11 @@ import type { OrderStatus } from "./types";
 export const DELIVERY_FEE = 1000; // paise
 export const MIN_ORDER = 0;
 export const COD_LIMIT = 50000; // paise
-export const STUDENT_EMAIL_DOMAIN = "@bitmesra.ac.in";
 export const DEMO_OTP = "123456";
+/** Demo build only: the sample student's mobile number. */
+export const DEMO_PHONE = "9876543210";
+/** Demo build only: every staff account's password. */
+export const DEMO_PASSWORD = "demo1234";
 
 export const HOSTELS = [
   "Hostel 1", "Hostel 2", "Hostel 3", "Hostel 4", "Hostel 5", "Hostel 6",
@@ -52,12 +55,17 @@ export const CANCELLABLE: OrderStatus[] = ["payment_pending", "placed", "accepte
 
 export const PRINT_RATES = {
   bw: 200, color: 1000, // per page, single side
-  doubleSideFactor: 0.8,
+  /** Double-sided, per sheet of paper printed on both sides (2 pages). */
+  doubleSheet: { bw: 300, color: 1500 },
   binding: { none: 0, staple: 0, tape: 2000, spiral: 3000 },
+  /** Lamination, per A4 sheet laminated. */
+  lamination: 2000,
+  /** Passport-size photos: one set of PASSPORT_PER_SET pieces. */
+  passportSet: 3500,
 } as const;
 
-/** ₹99 Store: everything at or under this price (paise). */
-export const STORE_99_MAX_PRICE = 9900;
+export const PASSPORT_PER_SET = 5;
+
 
 /** Print services use stock 9999 to mean "never runs out". */
 export const SERVICE_STOCK = 9999;

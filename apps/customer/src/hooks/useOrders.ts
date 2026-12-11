@@ -9,11 +9,14 @@ export const useMyOrders = () => {
   return useQuery({ queryKey: ["orders", "mine", userId], queryFn: () => api.getMyOrders(userId), enabled: !!userId });
 };
 
-/** Polls every 5 s while the tracking screen is open; stops once the order is finished. */
+/**
+ * Polls every 15 s while the tracking screen is open (and visible); stops once the order is
+ * finished. Order steps take minutes, so faster polling only adds server load.
+ */
 export const useOrder = (id: string) =>
   useQuery({
     queryKey: ["orders", id], queryFn: () => api.getOrder(id),
-    refetchInterval: q => (q.state.data && ["delivered", "cancelled"].includes(q.state.data.status) ? false : 5_000),
+    refetchInterval: q => (q.state.data && ["delivered", "cancelled"].includes(q.state.data.status) ? false : 15_000),
   });
 
 export const useOrderGroup = (groupId: string) =>

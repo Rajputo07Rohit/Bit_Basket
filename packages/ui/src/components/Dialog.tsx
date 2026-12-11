@@ -47,7 +47,7 @@ export function Sheet({ side = "right", open, onOpenChange, trigger, title, desc
   const pos = {
     right: "inset-y-0 right-0 h-full w-full max-w-md border-l",
     left: "inset-y-0 left-0 h-full w-72 border-r",
-    bottom: "inset-x-0 bottom-0 max-h-[85vh] rounded-t-card border-t",
+    bottom: "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-card border-t",
   }[side];
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
@@ -59,7 +59,7 @@ export function Sheet({ side = "right", open, onOpenChange, trigger, title, desc
             <Head title={title} description={description} />
             {children}
           </div>
-          {footer && <div className="flex justify-end gap-2 border-t border-line p-4">{footer}</div>}
+          {footer && <div className="flex justify-end gap-2 border-t border-line p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">{footer}</div>}
           <Close />
         </D.Content>
       </D.Portal>

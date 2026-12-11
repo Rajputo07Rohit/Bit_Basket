@@ -1,1 +1,6 @@
 @import "@bit/ui/theme.css";
+
+/* Height of the phone bottom tab bar (incl. the iPhone home-indicator inset).
+   Sticky action bars sit exactly on top of it; it's gone from tablet width up. */
+:root { --tabbar-h: calc(4rem + 1px + env(safe-area-inset-bottom)); }
+@media (min-width: 48rem) { :root { --tabbar-h: 0px; } }

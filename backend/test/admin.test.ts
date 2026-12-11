@@ -12,64 +12,71 @@ import { collections, connect, type Collections } from "../src/db";
 import { env } from "../src/env";
 import { seed } from "../src/seed";
 
-const OTP = "246810";
+const PW = "test-password-1";
 let app: Express;
 let client: MongoClient;
 let c: Collections;
-const sentOtps: Record<string, string> = {};
 
 before(async () => {
   assert.notEqual(env.testDbName, env.dbName, "Test database must differ from the real one");
   const conn = await connect(env.mongoUri, env.testDbName);
   client = conn.client;
-  await seed(conn.db);
+  await seed(conn.db, { staffPassword: PW });
   c = collections(conn.db);
-  app = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, sendOtp: (e, code) => { sentOtps[e] = code; } });
+  app = createApp(c, { jwtSecret: "test-secret" });
 });
 after(async () => { await client?.close(); });
 
-/** Logs a staff member in. Clears any pending code first so the 30-second resend limit doesn't apply. */
-async function login(email: string) {
-  await c.otps.deleteOne({ _id: `staff:${email}` });
-  await request(app).post("/api/auth/staff/send-otp").send({ email }).expect(204);
-  const res = await request(app).post("/api/auth/staff/verify").send({ email, otp: OTP }).expect(200);
+async function login(email: string, password = PW) {
+  const res = await request(app).post("/api/auth/staff/login").send({ email, password }).expect(200);
   return res.body.token as string;
 }
 const tokens: Record<string, string> = {};
 const as = (who: string) => ({ Authorization: `Bearer ${tokens[who]}` });
 
 describe("staff login", () => {
-  test("emails that aren't active staff get no code", async () => {
-    const r = await request(app).post("/api/auth/staff/send-otp").send({ email: "nobody@bitbasket.in" }).expect(401);
-    assert.match(r.body.error, /Ask a super admin/);
-    assert.equal(sentOtps["nobody@bitbasket.in"], undefined);
+  test("email and password return the staff profile and a 2-day token, never the hash", async () => {
+    const r = await request(app).post("/api/auth/staff/login").send({ email: "Admin@BitBasket.in ", password: PW }).expect(200);
+    assert.equal(r.body.staff.role, "super_admin");
+    assert.equal(r.body.staff.passwordHash, undefined);
+    assert.equal(r.body.staff.hasPassword, true);
+    const { exp, iat } = JSON.parse(Buffer.from(r.body.token.split(".")[1], "base64url").toString());
+    assert.equal(exp - iat, 2 * 24 * 3600);
+    tokens.admin = r.body.token;
   });
 
-  test("email then emailed code returns the staff profile and a token", async () => {
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "Admin@BitBasket.in " }).expect(204);
-    assert.equal(sentOtps["admin@bitbasket.in"], OTP);
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "admin@bitbasket.in" }).expect(429); // resend limit
-    await request(app).post("/api/auth/staff/verify").send({ email: "admin@bitbasket.in", otp: "000000" }).expect(401);
-    const r2 = await request(app).post("/api/auth/staff/verify").send({ email: "admin@bitbasket.in", otp: OTP }).expect(200);
-    assert.equal(r2.body.staff.role, "super_admin");
-    assert.ok(r2.body.token);
-    tokens.admin = r2.body.token;
+  test("wrong password and unknown email get the same answer", async () => {
+    const a = await request(app).post("/api/auth/staff/login").send({ email: "admin@bitbasket.in", password: "nope-nope" }).expect(401);
+    const b = await request(app).post("/api/auth/staff/login").send({ email: "nobody@bitbasket.in", password: PW }).expect(401);
+    assert.equal(a.body.error, b.body.error);
   });
 
-  test("an OTP works only once", async () => {
-    await request(app).post("/api/auth/staff/verify").send({ email: "admin@bitbasket.in", otp: OTP }).expect(401);
+  test("5 wrong passwords lock the account for a while", async () => {
+    for (let i = 0; i < 5; i++) await request(app).post("/api/auth/staff/login").send({ email: "neha@bitbasket.in", password: "wrong-pass" }).expect(401);
+    const r = await request(app).post("/api/auth/staff/login").send({ email: "neha@bitbasket.in", password: PW }).expect(429);
+    assert.match(r.body.error, /Try again in 15 minutes/);
+    await c.staff.updateOne({ email: "neha@bitbasket.in" }, { $unset: { lockedUntil: "" } });
   });
 
-  test("too many wrong OTPs lock that code", async () => {
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "neha@bitbasket.in" }).expect(204);
-    for (let i = 0; i < 5; i++) await request(app).post("/api/auth/staff/verify").send({ email: "neha@bitbasket.in", otp: "111111" }).expect(401);
-    await request(app).post("/api/auth/staff/verify").send({ email: "neha@bitbasket.in", otp: OTP }).expect(429);
+  test("changing your own password keeps this session and ends the others", async () => {
+    const other = await login("pooja@bitbasket.in");
+    const me = await login("pooja@bitbasket.in");
+    const bad = await request(app).post("/api/auth/staff/password").set({ Authorization: `Bearer ${me}` }).send({ current: "wrong-one", next: "brand-new-pw" }).expect(400);
+    assert.match(bad.body.error, /Current password/);
+    await request(app).post("/api/auth/staff/password").set({ Authorization: `Bearer ${me}` }).send({ current: PW, next: "short" }).expect(400);
+    // Tokens record whole seconds, so let the old ones be clearly older than the change.
+    await new Promise(r => setTimeout(r, 1100));
+    const r = await request(app).post("/api/auth/staff/password").set({ Authorization: `Bearer ${me}` }).send({ current: PW, next: "brand-new-pw" }).expect(200);
+    await request(app).get("/api/orders").set({ Authorization: `Bearer ${r.body.token}` }).expect(200);
+    await request(app).get("/api/orders").set({ Authorization: `Bearer ${other}` }).expect(401);
+    await request(app).post("/api/auth/staff/login").send({ email: "pooja@bitbasket.in", password: PW }).expect(401);
+    await login("pooja@bitbasket.in", "brand-new-pw");
+    tokens.shopStaff = r.body.token;
   });
 
   test("seeded staff of every role can log in", async () => {
     tokens.manager = await login("neha@bitbasket.in");
     tokens.printStaff = await login("ravi@bitbasket.in"); // dept_staff, Print only
-    tokens.shopStaff = await login("pooja@bitbasket.in"); // dept_staff, Stationery + Hostel
     tokens.rider = await login("sunil@bitbasket.in"); // delivery
   });
 
@@ -108,6 +115,21 @@ describe("departments", () => {
     const r = await request(app).patch("/api/departments/d2").set(as("manager")).send({ opensAt: "25:00" }).expect(400);
     assert.match(r.body.error, /opensAt/);
     await request(app).patch("/api/departments/d2").set(as("manager")).send({ slug: "x" }).expect(400);
+  });
+});
+
+describe("product photos", () => {
+  test("only staff can sign an upload; it needs CLOUDINARY_URL; the secret never leaves the server", async () => {
+    await request(app).post("/api/product-images/sign").expect(401);
+    await request(app).post("/api/product-images/sign").set(as("rider")).expect(403);
+    const off = await request(app).post("/api/product-images/sign").set(as("shopStaff")).expect(503);
+    assert.match(off.body.error, /CLOUDINARY_URL/);
+    const withPhotos = createApp(c, { jwtSecret: "test-secret", cloudinary: { cloudName: "demo", apiKey: "111", apiSecret: "shh" } });
+    const r = await request(withPhotos).post("/api/product-images/sign").set(as("shopStaff")).expect(200);
+    assert.equal(r.body.cloudName, "demo");
+    assert.equal(r.body.folder, "bitbasket/products");
+    assert.match(r.body.signature, /^[0-9a-f]{40}$/);
+    assert.ok(!JSON.stringify(r.body).includes("shh"));
   });
 });
 
@@ -234,18 +256,36 @@ describe("students, staff, settings", () => {
     assert.equal(b.body.codBlocked, true);
   });
 
-  test("super admin adds any email as staff; they log in with a code; deactivating them ends their session", async () => {
+  test("super admin adds staff with a password; they log in; deactivating them ends their session", async () => {
     const body = { name: "New Rider", email: "New.Rider@Gmail.com", role: "delivery", departmentIds: [], phone: "9000000099", isActive: true };
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "new.rider@gmail.com" }).expect(401); // not added yet
-    const r = await request(app).post("/api/staff").set(as("admin")).send(body).expect(201);
+    const noPw = await request(app).post("/api/staff").set(as("admin")).send(body).expect(400);
+    assert.match(noPw.body.error, /password/);
+    const r = await request(app).post("/api/staff").set(as("admin")).send({ ...body, password: "rider-pass-1" }).expect(201);
     assert.equal(r.body.email, "new.rider@gmail.com");
-    await request(app).post("/api/staff").set(as("admin")).send({ ...body, name: "Dup" }).expect(409); // same email twice
-    const t = await login("new.rider@gmail.com");
+    assert.equal(r.body.hasPassword, true);
+    assert.equal(r.body.passwordHash, undefined);
+    await request(app).post("/api/staff").set(as("admin")).send({ ...body, name: "Dup", password: "rider-pass-1" }).expect(409); // same email twice
+    const t = await login("new.rider@gmail.com", "rider-pass-1");
     await request(app).get("/api/orders").set({ Authorization: `Bearer ${t}` }).expect(200);
+    // Editing without a password keeps the old one.
+    await request(app).post("/api/staff").set(as("admin")).send({ ...body, id: r.body.id, name: "New Rider 2" }).expect(200);
+    await login("new.rider@gmail.com", "rider-pass-1");
     await request(app).post("/api/staff").set(as("admin")).send({ ...body, id: r.body.id, isActive: false }).expect(200);
     await request(app).get("/api/orders").set({ Authorization: `Bearer ${t}` }).expect(401);
-    await c.otps.deleteOne({ _id: "staff:new.rider@gmail.com" });
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "new.rider@gmail.com" }).expect(401);
+    await request(app).post("/api/auth/staff/login").send({ email: "new.rider@gmail.com", password: "rider-pass-1" }).expect(401);
+  });
+
+  test("a super admin resets a password: old sessions end, the lock is lifted", async () => {
+    const old = await login("manoj@bitbasket.in");
+    for (let i = 0; i < 5; i++) await request(app).post("/api/auth/staff/login").send({ email: "manoj@bitbasket.in", password: "guess-guess" }).expect(401);
+    const s = (await request(app).get("/api/staff").set(as("admin")).expect(200)).body.find((x: { email: string }) => x.email === "manoj@bitbasket.in");
+    await new Promise(r => setTimeout(r, 1100));
+    const { hasPassword: _h, ...edit } = s;
+    await request(app).post("/api/staff").set(as("admin")).send({ ...edit, password: "fresh-pass-9" }).expect(200);
+    await request(app).get("/api/orders").set({ Authorization: `Bearer ${old}` }).expect(401);
+    await login("manoj@bitbasket.in", "fresh-pass-9");
+    const log = await c.auditLog.findOne({ action: "staff.password", entity: "manoj@bitbasket.in" });
+    assert.equal(log?.who, "Super Admin");
   });
 
   test("delete staff: not yourself, not a rider with deliveries; deleting logs them out", async () => {
@@ -260,12 +300,12 @@ describe("students, staff, settings", () => {
     assert.match(busy.body.error, /Reassign/);
 
     const body = { name: "Temp", email: "temp.staff@gmail.com", role: "manager", departmentIds: ["d1", "d2", "d3", "d4"], phone: "9000000077", isActive: true };
-    const created = await request(app).post("/api/staff").set(as("admin")).send(body).expect(201);
+    const created = await request(app).post("/api/staff").set(as("admin")).send({ ...body, password: PW }).expect(201);
     const t = await login("temp.staff@gmail.com");
     await request(app).get("/api/orders").set({ Authorization: `Bearer ${t}` }).expect(200);
     await request(app).delete(`/api/staff/${created.body.id}`).set(as("admin")).expect(204);
     await request(app).get("/api/orders").set({ Authorization: `Bearer ${t}` }).expect(401);
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "temp.staff@gmail.com" }).expect(401);
+    await request(app).post("/api/auth/staff/login").send({ email: "temp.staff@gmail.com", password: PW }).expect(401);
     await request(app).delete(`/api/staff/${created.body.id}`).set(as("admin")).expect(404);
     const log = await c.auditLog.findOne({ action: "staff.delete", entity: "temp.staff@gmail.com" });
     assert.equal(log?.who, "Super Admin");

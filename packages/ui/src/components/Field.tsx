@@ -4,7 +4,7 @@ import { cn } from "../cn";
 interface FieldProps { label?: ReactNode; error?: string; hint?: ReactNode }
 
 const control = (error?: string) => cn(
-  "w-full rounded-xl border bg-card px-3.5 text-sm text-ink placeholder:text-muted outline-none transition",
+  "w-full rounded-xl border bg-card px-3.5 text-base text-ink sm:text-sm placeholder:text-muted outline-none transition",
   "focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-surface disabled:text-muted",
   error ? "border-danger" : "border-line",
 );

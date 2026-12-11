@@ -8,7 +8,7 @@ https://your-site.netlify.app/admin     → admin app (staff)
 https://your-site.netlify.app/api/...   → forwarded by Netlify to the backend on Render
 ```
 
-Everyone logs in at `/login` with their email and a 6-digit code sent to it. Staff (emails a super admin added on the Staff page) land in `/admin`; students (`@bitmesra.ac.in`) land in the shop.
+Students log in at `/login` with their mobile number and a 6-digit SMS code. Staff log in at `/admin/login` with the email and password a super admin set on the Staff page.
 
 ## 1. Put the code on GitHub
 
@@ -39,11 +39,11 @@ git push -u origin master
    | `MONGODB_URI` | your Atlas connection string |
    | `MONGODB_DB` | `bitbasket` |
    | `JWT_SECRET` | a **new** long random string (not the local one) |
-   | `BREVO_API_KEY` | Brevo → SMTP & API → **API Keys** → Generate (starts `xkeysib-`). Render's free plan blocks SMTP ports, so use this instead of `SMTP_*` |
-   | `MAIL_FROM` | your verified Brevo sender, e.g. `BIT-Basket <you@gmail.com>` |
-   | `PAYMENT_MODE` | `simulated` (or `off` for cash only) |
+   | `CLOUDINARY_URL` | Cloudinary → Dashboard → **API environment variable** (`cloudinary://…`). Product photo uploads |
+   | `FAST2SMS_API_KEY` | Fast2SMS → **Dev API** → API key. Sends students' login codes |
+   | `PAYMENT_MODE` | `off` (cash on delivery only, until Cashfree is connected) |
 
-   Don't set `OTP_DEV_CODE` in production.
+   Don't set `OTP_DEV_CODE` in production. Until `FAST2SMS_API_KEY` is set, every student's login code is `123456` (testing only: anyone can log in as any student).
 4. Deploy. Copy the URL Render gives you, e.g. `https://bitbasket-api.onrender.com`, and check `https://bitbasket-api.onrender.com/api/health` shows `{"ok":true}`.
 
 The free Render plan sleeps after 15 minutes without traffic; the first request after that takes ~30–60 s.
@@ -58,8 +58,8 @@ The free Render plan sleeps after 15 minutes without traffic; the first request 
 ## 4. Check the outside services
 
 - **MongoDB Atlas → Network Access:** `0.0.0.0/0` must be there (Render's IP address changes).
-- **Brevo → Security → Authorized IPs:** keep blocking **off** for both API and SMTP (Render's IP changes).
-- **Brevo sender:** for reliable delivery to `@bitmesra.ac.in`, add your own domain in Brevo and use it in `MAIL_FROM`.
+- **Fast2SMS:** keep some balance in the wallet; each login code is one SMS.
+- **Staff passwords:** accounts created before password login have none. Set the super admin's once with `pnpm --filter backend set-password <email>` (with `MONGODB_URI` pointing at the live database), then set everyone else's on the Staff page.
 
 ## Local development
 

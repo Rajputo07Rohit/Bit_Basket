@@ -11,14 +11,14 @@ export default function Students() {
   const [confirm, setConfirm] = useState<User | null>(null);
   const query = useQuery({ queryKey: ["users", q], queryFn: () => api.getUsers({ q: q || undefined }), placeholderData: p => p });
   const m = useAction((u: User) => api.setCodBlocked(u.id, !u.codBlocked), {
-    invalidate: [["users"]], success: u => `Cash on delivery ${u.codBlocked ? "blocked" : "allowed"} for ${u.name || u.email}`,
+    invalidate: [["users"]], success: u => `Cash on delivery ${u.codBlocked ? "blocked" : "allowed"} for ${u.name || u.phone}`,
     onSuccess: () => setConfirm(null),
   });
 
   return (
     <>
-      <PageHeader title="Students" description="Everyone who has signed in with their BIT email." />
-      <div className="mb-4"><SearchBox value={q} onChange={setQ} placeholder="Name, email, roll no or phone" /></div>
+      <PageHeader title="Students" description="Everyone who has signed in with their mobile number." />
+      <div className="mb-4"><SearchBox value={q} onChange={setQ} placeholder="Name, phone or roll no" /></div>
       <QueryView query={query} title="Couldn't load students">
         {users => !users.length ? <Card><EmptyState icon={GraduationCap} title="No students match" /></Card> : (
           <Table>
@@ -26,7 +26,7 @@ export default function Students() {
             <tbody>
               {users.map(u => (
                 <tr key={u.id} className="hover:bg-surface/60">
-                  <Td><span className="block font-medium">{u.name || <span className="text-muted">Profile not completed</span>}</span><span className="text-xs text-muted">{u.email}</span></Td>
+                  <Td><span className="block font-medium">{u.name || <span className="text-muted">Profile not completed</span>}</span>{u.email && <span className="text-xs text-muted">{u.email}</span>}</Td>
                   <Td>{u.rollNo || "—"}</Td>
                   <Td>{u.hostel ? `${u.hostel}, ${u.room}` : "—"}</Td>
                   <Td>{u.phone ? <a className="text-brand" href={`tel:${u.phone}`}>{u.phone}</a> : "—"}</Td>
@@ -46,7 +46,7 @@ export default function Students() {
       </QueryView>
       {confirm && (
         <ConfirmDialog open onOpenChange={o => !o && setConfirm(null)} danger={!confirm.codBlocked}
-          title={`${confirm.codBlocked ? "Allow" : "Block"} cash on delivery for ${confirm.name || confirm.email}?`}
+          title={`${confirm.codBlocked ? "Allow" : "Block"} cash on delivery for ${confirm.name || confirm.phone}?`}
           message={confirm.codBlocked ? "They'll be able to choose cash on delivery again." : "They'll have to pay online for new orders. Use this for students who refuse COD orders."}
           confirmLabel={confirm.codBlocked ? "Allow COD" : "Block COD"} loading={m.isPending} onConfirm={() => m.mutate(confirm)} />
       )}

@@ -13,6 +13,7 @@ import { PaymentOptions } from "../features/checkout/PaymentOptions";
 import { useCreateOrder } from "../hooks/useOrders";
 import { useSettings } from "../hooks/useSettings";
 import { PageHeader } from "../layouts/PageHeader";
+import { MobileActionBar } from "../layouts/MobileActionBar";
 
 export default function Checkout() {
   const navigate = useNavigate();
@@ -26,7 +27,8 @@ export default function Checkout() {
   const settings = useSettings().data;
   const codLimit = settings?.codLimit ?? COD_LIMIT;
   const minOrder = settings?.minOrder ?? MIN_ORDER;
-  const onlineOff = settings?.onlinePayments === false;
+  // Cash on delivery only until the server says online payment (Cashfree) is connected.
+  const onlineOff = !USE_MOCK && settings?.onlinePayments !== true;
 
   // Leaving checkout after a successful order empties the cart; don't bounce in that case.
   if (!s.lines.length && !create.isSuccess) return <Navigate to="/cart" replace />;
@@ -34,7 +36,7 @@ export default function Checkout() {
 
   const codReason = user.codBlocked ? "Not available on your account"
     : s.total > codLimit ? `Only for orders up to ${formatPrice(codLimit)}` : undefined;
-  const onlineReason = onlineOff ? "Not available right now" : undefined;
+  const onlineReason = onlineOff ? "Coming soon" : undefined;
   const payMode: PaymentMode = onlineOff ? "cod" : mode === "cod" && codReason ? "upi" : mode;
   const belowMin = minOrder > 0 && s.subtotal < minOrder;
   const cantPay = onlineOff && !!codReason;
@@ -89,11 +91,9 @@ export default function Checkout() {
         </Card>
       </div>
 
-      <div className="fixed inset-x-0 bottom-[4.5rem] z-20 border-t border-line/70 bg-card/95 px-4 py-3 backdrop-blur-lg md:hidden">
-        <div className="mx-auto max-w-xl">
-          <Button className="w-full" disabled={s.loading || belowMin || cantPay} loading={create.isPending} onClick={place}>{placeLabel}</Button>
-        </div>
-      </div>
+      <MobileActionBar>
+        <Button className="w-full" disabled={s.loading || belowMin || cantPay} loading={create.isPending} onClick={place}>{placeLabel}</Button>
+      </MobileActionBar>
     </div>
   );
 }

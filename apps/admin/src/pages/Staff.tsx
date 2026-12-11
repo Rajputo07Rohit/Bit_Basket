@@ -21,7 +21,7 @@ export default function Staff() {
 
   return (
     <>
-      <PageHeader title="Staff" description="Who can log in to the admin app, and what they can see. Staff log in with a code sent to their email."
+      <PageHeader title="Staff" description="Who can log in to the admin app, and what they can see. Staff log in with their email and the password you set here."
         actions={<Button size="sm" onClick={() => setEditing("new")}><Plus className="size-4" /> Add staff</Button>} />
       <QueryView query={q} title="Couldn't load staff">
         {list => (
@@ -34,7 +34,9 @@ export default function Staff() {
                   <Td>{ROLE_LABEL[s.role]}</Td>
                   <Td className="max-w-64 text-xs text-muted">{s.role === "dept_staff" ? s.departmentIds.map(id => depts.get(id)?.name ?? id).join(", ") : s.role === "delivery" ? "—" : "All"}</Td>
                   <Td>{s.phone}</Td>
-                  <Td>{s.isActive ? <Badge tone="brand">Active</Badge> : <Badge>Disabled</Badge>}</Td>
+                  <Td>
+                    {!s.isActive ? <Badge>Disabled</Badge> : s.hasPassword === false ? <Badge tone="warning">No password</Badge> : <Badge tone="brand">Active</Badge>}
+                  </Td>
                   <Td className="text-right whitespace-nowrap">
                     <Button size="sm" variant="ghost" onClick={() => setEditing(s)}><Pencil className="size-3.5" /> Edit</Button>
                     {s.id !== me.id && (
@@ -77,6 +79,9 @@ function StaffDialog({ staff, onClose }: { staff?: StaffT; onClose: () => void }
     role: z.enum(ROLES as [StaffRole, ...StaffRole[]]),
     departmentIds: z.array(z.string()),
     isActive: z.boolean(),
+    // Required for a new account (or one that never had a password); otherwise only to reset it.
+    password: z.string().refine(p => p === "" || p.length >= 8, "At least 8 characters")
+      .refine(p => !!p || (!!staff && staff.hasPassword !== false), "Set a password so they can log in"),
   }).refine(v => v.role !== "dept_staff" || v.departmentIds.length > 0, { message: "Pick at least one department", path: ["departmentIds"] });
   type Form = z.infer<typeof schema>;
 
@@ -84,12 +89,12 @@ function StaffDialog({ staff, onClose }: { staff?: StaffT; onClose: () => void }
     resolver: zodResolver(schema),
     defaultValues: {
       name: staff?.name ?? "", email: staff?.email ?? "", phone: staff?.phone ?? "", role: staff?.role ?? "dept_staff",
-      departmentIds: staff?.departmentIds ?? [], isActive: staff?.isActive ?? true,
+      departmentIds: staff?.departmentIds ?? [], isActive: staff?.isActive ?? true, password: "",
     },
   });
   const role = watch("role");
-  const m = useAction((v: Form) => api.saveStaff({
-    id: staff?.id, ...v,
+  const m = useAction(({ password, ...v }: Form) => api.saveStaff({
+    id: staff?.id, ...v, ...(password && { password }),
     departmentIds: v.role === "dept_staff" ? v.departmentIds : v.role === "delivery" ? [] : depts.map(d => d.id),
   }), { invalidate: [["staff"]], success: s => `${s.name} saved`, onSuccess: onClose });
 
@@ -98,7 +103,12 @@ function StaffDialog({ staff, onClose }: { staff?: StaffT; onClose: () => void }
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleSubmit(v => m.mutate(v))} noValidate>
         <Input label="Name" error={errors.name?.message} {...register("name")} />
         <Input label="Phone" inputMode="numeric" error={errors.phone?.message} {...register("phone")} />
-        <div className="sm:col-span-2"><Input label="Email (used to log in)" type="email" hint="Any email works. They log in with a code sent to it, so it must be an inbox they can open." error={errors.email?.message} {...register("email")} /></div>
+        <div className="sm:col-span-2"><Input label="Email (used to log in)" type="email" autoComplete="off" error={errors.email?.message} {...register("email")} /></div>
+        <div className="sm:col-span-2">
+          <Input label={staff?.hasPassword !== false && staff ? "New password" : "Password"} type="password" autoComplete="new-password"
+            hint={staff?.hasPassword !== false && staff ? "Leave empty to keep their current password. A new one logs them out everywhere." : "At least 8 characters. Tell them this password yourself."}
+            error={errors.password?.message} {...register("password")} />
+        </div>
         <div className="sm:col-span-2">
           <Select label="Role" hint={ROLE_HELP[role]} {...register("role")}>
             {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}

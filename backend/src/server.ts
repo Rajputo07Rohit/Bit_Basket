@@ -3,7 +3,8 @@ import { collections, connect, ensureIndexes } from "./db";
 import { env } from "./env";
 import { expireUnpaidOrders } from "./orders";
 import { sweepUnorderedFiles } from "./printFiles";
-import { createBrevoApiMailer, createOtpMailer } from "./mailer";
+import { createFast2SmsSender } from "./sms";
+import { parseCloudinaryUrl } from "./cloudinary";
 
 const { client, db } = await connect(env.mongoUri, env.dbName).catch((e: Error) => {
   const tls = /SSL alert number 80|tlsv1 alert internal error/.test(String((e as { cause?: unknown }).cause ?? e.message));
@@ -21,21 +22,16 @@ if (!(await c.staff.countDocuments())) {
   console.warn("The database has no staff yet. Run `pnpm --filter backend seed` to load the starter data.");
 }
 
-// Brevo's HTTPS API if a key is set (works where SMTP ports are blocked), else SMTP, else log only.
-const mailer = env.brevoApiKey ? createBrevoApiMailer({ apiKey: env.brevoApiKey, from: env.mailFrom })
-  : env.smtp ? createOtpMailer(env.smtp) : undefined;
-if (mailer) {
-  mailer.verify()
-    .then(() => console.log(`Email: login codes are sent via ${mailer.describe}`))
-    .catch(e => console.error(`Email: can't use ${mailer.describe} (${(e as Error).message}). Check BREVO_API_KEY / SMTP_* settings.`));
-} else {
-  console.log("Email: neither BREVO_API_KEY nor SMTP_HOST is set, so login codes are only printed in this log.");
-}
+const sms = env.fast2smsApiKey ? createFast2SmsSender({ apiKey: env.fast2smsApiKey }) : undefined;
+console.log(sms ? `SMS: student login codes are sent via ${sms.describe}` : "SMS: FAST2SMS_API_KEY is not set, so student login codes are only printed in this log.");
+
+const cloudinary = parseCloudinaryUrl(env.cloudinaryUrl);
+if (env.cloudinaryUrl && !cloudinary) console.error("CLOUDINARY_URL should look like cloudinary://<api key>:<api secret>@<cloud name>");
+console.log(cloudinary ? `Photos: product photos upload to Cloudinary (${cloudinary.cloudName})` : "Photos: CLOUDINARY_URL is not set, so admins can't upload product photos.");
 
 const app = createApp(c, {
   jwtSecret: env.jwtSecret, otpDevCode: env.otpDevCode, corsOrigins: env.corsOrigins, payments: env.payments,
-  studentEmailDomain: env.studentEmailDomain, storageLimitMb: env.storageLimitMb,
-  sendOtp: mailer?.sendOtp,
+  storageLimitMb: env.storageLimitMb, sendOtp: sms?.sendOtp, cloudinary,
 });
 
 // Release stock held by online orders that were never paid.
@@ -48,9 +44,8 @@ const fileSweeper = setInterval(fileSweep, 10 * 60_000);
 void fileSweep();
 const server = app.listen(env.port, () => {
   console.log(`BitBasket API on http://localhost:${env.port} (database "${env.dbName}")`);
-  console.log(env.studentEmailDomain ? `Students: only ${env.studentEmailDomain} emails can log in.` : "Students: any email can log in (STUDENT_EMAIL_DOMAIN is not set).");
   if (env.payments === "simulated") console.log("PAYMENT_MODE=simulated: UPI/card payments are approved without a real gateway.");
-  if (env.otpDevCode) console.log("OTP_DEV_CODE is set: every login code is that value. Remove it before real use.");
+  if (env.otpDevCode) console.log("WARNING: every student login code is the same fixed test code. Set FAST2SMS_API_KEY (and remove OTP_DEV_CODE) before real use.");
 });
 
 const shutdown = () => { clearInterval(sweeper); clearInterval(fileSweeper); server.close(() => client.close().then(() => process.exit(0))); };

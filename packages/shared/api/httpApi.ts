@@ -56,22 +56,20 @@ async function call<T>(method: string, path: string, { body, query, raw, headers
 export const httpApi: Api = {
   // ── Students (customer app). The userId arguments are kept for the shared signature;
   // the server always uses the logged-in student from the token.
-  sendOtp: email => call<void>("POST", "/auth/student/send-otp", { body: { email } }),
-  verifyOtp: (email, otp) => call<{ user: User; token: string }>("POST", "/auth/student/verify", { body: { email, otp } }),
+  sendOtp: phone => call<void>("POST", "/auth/student/send-otp", { body: { phone } }),
+  verifyOtp: (phone, otp) => call<{ user: User; token: string }>("POST", "/auth/student/verify", { body: { phone, otp } }),
   updateProfile: (_userId, patch) => call<User>("PATCH", "/me", { body: patch }),
   createOrder: ({ userId: _u, ...input }) => call<Order[]>("POST", "/orders", { body: input }),
   confirmPayment: (groupId, { fail } = {}) => call<Order[]>("POST", `/payments/${encodeURIComponent(groupId)}/confirm`, { body: { fail } }),
   getMyOrders: _userId => call<Order[]>("GET", "/me/orders"),
   getOrderGroup: groupId => call<Order[]>("GET", `/orders/group/${encodeURIComponent(groupId)}`),
   uploadPrintFile: file => call<{ fileId: string; pages: number }>("POST", "/print-files", {
-    raw: file, headers: { "Content-Type": "application/pdf", "X-File-Name": encodeURIComponent(file.name) },
+    raw: file, headers: { "Content-Type": file.type === "image/jpeg" ? "image/jpeg" : "application/pdf", "X-File-Name": encodeURIComponent(file.name) },
   }),
 
-  identify: email => call<{ kind: "staff" | "student" }>("POST", "/auth/identify", { body: { email } }),
-
   // ── Staff auth
-  staffLogin: email => call<void>("POST", "/auth/staff/send-otp", { body: { email } }),
-  staffVerifyOtp: (email, otp) => call<{ staff: Staff; token: string }>("POST", "/auth/staff/verify", { body: { email, otp } }),
+  staffLogin: (email, password) => call<{ staff: Staff; token: string }>("POST", "/auth/staff/login", { body: { email, password } }),
+  changeStaffPassword: (current, next) => call<{ token: string }>("POST", "/auth/staff/password", { body: { current, next } }),
 
   // ── Catalog
   getDepartments: () => call<Department[]>("GET", "/departments"),
@@ -79,6 +77,25 @@ export const httpApi: Api = {
   getProducts: (opts = {}) => call<Product[]>("GET", "/products", { query: opts }),
   getProduct: slugOrId => call<Product>("GET", `/products/${encodeURIComponent(slugOrId)}`),
   saveProduct: input => call<Product>("POST", "/products", { body: input }),
+  async uploadProductImage(file) {
+    const sig = await call<{ cloudName: string; apiKey: string; signature: string; timestamp: number; folder: string; transformation: string }>("POST", "/product-images/sign");
+    const form = new FormData();
+    form.append("file", file);
+    form.append("api_key", sig.apiKey);
+    form.append("timestamp", String(sig.timestamp));
+    form.append("signature", sig.signature);
+    form.append("folder", sig.folder);
+    form.append("transformation", sig.transformation);
+    let res: Response;
+    try {
+      res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(sig.cloudName)}/image/upload`, { method: "POST", body: form });
+    } catch {
+      throw new Error("Couldn't reach Cloudinary. Check your connection and try again.");
+    }
+    const data = await res.json().catch(() => null) as { secure_url?: string; error?: { message?: string } } | null;
+    if (!res.ok || !data?.secure_url) throw new Error(`Photo upload failed: ${data?.error?.message ?? res.status}`);
+    return data.secure_url;
+  },
   deleteProduct: id => call<void>("DELETE", `/products/${encodeURIComponent(id)}`),
   adjustStock: (id, change, reason) => call<Product>("POST", `/products/${encodeURIComponent(id)}/stock`, { body: { change, reason } }),
   getStockHistory: productId => call<StockMovement[]>("GET", "/stock-movements", { query: { productId } }),

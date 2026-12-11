@@ -12,7 +12,7 @@ const RESEND_AFTER = 30;
 export default function VerifyOtp() {
   const navigate = useNavigate();
   const from = (useLocation().state as { from?: string } | null)?.from ?? "/";
-  const { pendingEmail: email, setSession } = useAuth();
+  const { pendingPhone: phone, setSession } = useAuth();
   const [otp, setOtp] = useState("");
   const [left, setLeft] = useState(RESEND_AFTER);
 
@@ -23,12 +23,12 @@ export default function VerifyOtp() {
   }, [left]);
 
   const verify = useMutation({
-    mutationFn: (code: string) => api.verifyOtp(email, code),
+    mutationFn: (code: string) => api.verifyOtp(phone, code),
     onSuccess: ({ user, token }) => { setSession(user, token); navigate(from, { replace: true }); },
     onError: (e: Error) => { toast.error(e.message); setOtp(""); },
   });
   const resend = useMutation({
-    mutationFn: () => api.sendOtp(email),
+    mutationFn: () => api.sendOtp(phone),
     onSuccess: () => { toast.success("New OTP sent"); setLeft(RESEND_AFTER); },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -39,13 +39,13 @@ export default function VerifyOtp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otp]);
 
-  if (!email) return <Navigate to="/login" replace />;
+  if (!phone) return <Navigate to="/login" replace />;
 
   return (
     <div className="flex flex-col">
-      <h1 className="text-3xl font-extrabold">Check your email 📬</h1>
+      <h1 className="text-3xl font-extrabold">Check your SMS 📱</h1>
       <p className="mt-1.5 text-sm text-muted">
-        We sent a 6-digit code to <span className="font-medium text-ink">{email}</span> · <Link to="/login" className="font-medium text-brand">Change</Link>
+        We sent a 6-digit code to <span className="font-medium text-ink tabular-nums">+91 {phone}</span> · <Link to="/login" className="font-medium text-brand">Change</Link>
       </p>
 
       <form className="mt-8 flex flex-col gap-5" onSubmit={e => { e.preventDefault(); verify.mutate(otp); }}>

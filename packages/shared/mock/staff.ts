@@ -1,6 +1,6 @@
 import type { Staff } from "../types";
 
-// Demo staff. Everyone logs in with an emailed code (123456 in the demo build).
+// Demo staff. Everyone logs in with email and password (DEMO_PASSWORD in the demo build).
 export const staff: Staff[] = [
   { id: "s1", name: "Super Admin", email: "admin@bitbasket.in", role: "super_admin", departmentIds: ["d1", "d2", "d3", "d4"], phone: "9000000001", isActive: true },
   { id: "s2", name: "Neha Verma", email: "neha@bitbasket.in", role: "manager", departmentIds: ["d1", "d2", "d3", "d4"], phone: "9000000002", isActive: true },

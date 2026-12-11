@@ -13,7 +13,6 @@ const schema = z.object({
   rollNo: z.string().trim().min(4, "Enter your roll number"),
   hostel: z.string().min(1, "Choose your hostel"),
   room: z.string().trim().regex(/^[A-Za-z]?\d{1,4}[A-Za-z]?$/, "Enter a room number like 204"),
-  phone: z.string().trim().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"),
 });
 type Form = z.infer<typeof schema>;
 
@@ -22,7 +21,7 @@ export default function CompleteProfile() {
   const { user, setUser } = useAuth();
   const { register, handleSubmit, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { name: user?.name, rollNo: user?.rollNo, hostel: user?.hostel, room: user?.room, phone: user?.phone },
+    defaultValues: { name: user?.name, rollNo: user?.rollNo, hostel: user?.hostel, room: user?.room },
   });
 
   const save = useMutation({
@@ -45,8 +44,7 @@ export default function CompleteProfile() {
           </Select>
           <Input label="Room" inputMode="numeric" error={errors.room?.message} {...register("room")} />
         </div>
-        <Input label="Mobile number" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={10}
-          error={errors.phone?.message} {...register("phone")} />
+        <Input label="Mobile number" value={user?.phone ?? ""} readOnly disabled hint="This is your login number, so it can't be changed here." />
         <Button type="submit" loading={save.isPending} className="mt-2 w-full">Save and continue</Button>
       </form>
     </div>

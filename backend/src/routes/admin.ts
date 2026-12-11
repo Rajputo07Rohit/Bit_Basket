@@ -2,10 +2,11 @@ import { Router } from "express";
 import { z } from "zod";
 import type { DashboardStats, DayStat, DeptSlug, Order, Settings, Staff } from "@bit/shared/types";
 import { ACTIVE_STATUSES, isService } from "@bit/shared/constants";
-import { requireRole, ROLES } from "../auth";
+import { requireRole, ROLES, toStaff } from "../auth";
 import { audit, type Ctx } from "../context";
 import { newId, out } from "../db";
 import { badRequest, notFound, parse, ymd } from "../http";
+import { newPasswordFields, passwordRule } from "../passwords";
 import { cleanupPrintFiles, storageReport } from "../printFiles";
 
 const ROLE_ENUM = z.enum(["super_admin", "manager", "dept_staff", "delivery"]);
@@ -18,6 +19,8 @@ const staffBody = z.object({
   departmentIds: z.array(z.string()).max(20),
   phone: z.string().trim().regex(/^\d{10}$/, "Enter a 10-digit phone number"),
   isActive: z.boolean(),
+  /** Required for a new account; on an edit, set only to reset it. */
+  password: passwordRule.optional(),
 });
 
 const settingsBody = z.object({
@@ -42,7 +45,7 @@ export function adminRoutes({ c, config }: Ctx) {
   r.get("/users", requireRole(ROLES.MGMT), async (req, res) => {
     const n = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const re = { $regex: n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
-    const filter = n ? { $or: [{ name: re }, { email: re }, { rollNo: re }, { phone: re }] } : {};
+    const filter = n ? { $or: [{ name: re }, { phone: re }, { rollNo: re }, { email: re }] } : {};
     const users = (await c.users.find(filter).sort({ name: 1 }).toArray()).map(out);
     // Order counts and spend, so the Students page doesn't have to pull every order.
     const agg = await c.orders.aggregate<{ _id: string; orders: number; spent: number }>([
@@ -58,14 +61,14 @@ export function adminRoutes({ c, config }: Ctx) {
     const u = await c.users.findOne({ _id: req.params.id as string });
     if (!u) throw notFound("Student");
     const after = await c.users.findOneAndUpdate({ _id: u._id }, { $set: { codBlocked: blocked } }, { returnDocument: "after" });
-    await audit(c, req.staff, "student.cod", u.email, { codBlocked: !!u.codBlocked }, { codBlocked: blocked });
+    await audit(c, req.staff, "student.cod", u.phone || u.email || u._id, { codBlocked: !!u.codBlocked }, { codBlocked: blocked });
     res.json(out(after!));
   });
 
   // ── Staff. Everyone in operations can list staff (to assign deliveries); only super admins edit.
   r.get("/staff", requireRole(ROLES.OPS), async (_req, res) => {
     const list = await c.staff.find().sort({ name: 1 }).toArray();
-    res.json(list.map(out));
+    res.json(list.map(toStaff));
   });
 
   /**
@@ -84,13 +87,12 @@ export function adminRoutes({ c, config }: Ctx) {
     const carrying = await c.orders.countDocuments({ assignedTo: id, status: { $in: ["ready", "out_for_delivery"] } });
     if (carrying) throw badRequest(`${s.name} still has ${carrying} order${carrying > 1 ? "s" : ""} to deliver. Reassign ${carrying > 1 ? "them" : "it"} first.`);
     await c.staff.deleteOne({ _id: id });
-    await c.otps.deleteOne({ _id: `staff:${s.email}` });
     await audit(c, req.staff, "staff.delete", s.email, { name: s.name, role: s.role, departmentIds: s.departmentIds, isActive: s.isActive }, undefined);
     res.status(204).end();
   });
 
   r.post("/staff", requireRole(ROLES.SUPER), async (req, res) => {
-    const { id, ...input } = parse(staffBody, req.body);
+    const { id, password, ...input } = parse(staffBody, req.body);
     if (input.role === "dept_staff" && !input.departmentIds.length) throw badRequest("Pick at least one department for department staff");
     const known = await c.departments.countDocuments({ _id: { $in: input.departmentIds } });
     if (known !== input.departmentIds.length) throw badRequest("Unknown department");
@@ -103,17 +105,22 @@ export function adminRoutes({ c, config }: Ctx) {
         const others = await c.staff.countDocuments({ role: "super_admin", isActive: true, _id: { $ne: id } });
         if (!others) throw badRequest("There must be at least one active super admin");
       }
-      await c.staff.updateOne({ _id: id }, { $set: input, $unset: { passwordHash: "" } });
-      // The audit page shows only fields that changed.
+      // A new password also clears a lockout and logs them out everywhere.
+      const set = password ? { ...input, ...await newPasswordFields(password) } : input;
+      const after = await c.staff.findOneAndUpdate({ _id: id },
+        password ? { $set: set, $unset: { loginFails: "", lockedUntil: "" } } : { $set: set }, { returnDocument: "after" });
+      // The audit page shows only fields that changed. The password itself is never logged.
       await audit(c, req.staff, "staff.update", input.email,
         { email: before.email, role: before.role, departmentIds: before.departmentIds, isActive: before.isActive },
         { email: input.email, role: input.role, departmentIds: input.departmentIds, isActive: input.isActive });
-      return res.json({ id, ...input } satisfies Staff);
+      if (password) await audit(c, req.staff, "staff.password", input.email);
+      return res.json(toStaff(after!) satisfies Staff);
     }
-    const _id = newId("s");
-    await c.staff.insertOne({ _id, ...input });
+    if (!password) throw badRequest("Set a password for the new staff member");
+    const doc = { _id: newId("s"), ...input, ...await newPasswordFields(password) };
+    await c.staff.insertOne(doc);
     await audit(c, req.staff, "staff.create", input.email, undefined, { role: input.role, departmentIds: input.departmentIds });
-    res.status(201).json({ id: _id, ...input } satisfies Staff);
+    res.status(201).json(toStaff(doc) satisfies Staff);
   });
 
   // ── Settings: everyone logged in can read (fees show on order screens); super admins change them.

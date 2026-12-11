@@ -5,7 +5,7 @@
  */
 import type { CreateOrderInput, Order, OrderStatus, PaymentMode, Settings, StockMovement } from "@bit/shared/types";
 import { CANCELLABLE, isService, STATUS_FLOW } from "@bit/shared/constants";
-import { computePrintPrice, describePrint, MAX_PRINT_COPIES, MAX_PRINT_PAGES, PRINT_BINDINGS, PRINT_DEPT_ID } from "@bit/shared/print";
+import { computePrintPrice, describePrint, MAX_PRINT_COPIES, MAX_PRINT_INSTRUCTIONS, MAX_PRINT_PAGES, PRINT_BINDINGS, PRINT_DEPT_ID } from "@bit/shared/print";
 import { ObjectId } from "mongodb";
 import { newId, out, type Collections } from "./db";
 import { badRequest, HttpError, nowIso } from "./http";
@@ -121,20 +121,28 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
     if (line.print) {
       const dept = depts.get(PRINT_DEPT_ID);
       if (!dept?.isOpen) throw badRequest(`${dept?.name ?? "Print"} is closed right now`);
-      const { fileName, pages, fileId, ...opts } = line.print;
+      const { fileName, pages, fileId, instructions: note, ...opts } = line.print;
+      const instructions = note?.trim().slice(0, MAX_PRINT_INSTRUCTIONS) || undefined;
       if (!Number.isInteger(pages) || pages < 1 || pages > MAX_PRINT_PAGES) throw badRequest("Page count looks wrong, please check the file");
       if (!Number.isInteger(opts.copies) || opts.copies < 1 || opts.copies > MAX_PRINT_COPIES) throw badRequest("Number of copies looks wrong");
-      if (!["bw", "color"].includes(opts.color) || !["single", "double"].includes(opts.sides) || !PRINT_BINDINGS.includes(opts.binding)) {
+      if (!["bw", "color"].includes(opts.color) || !["single", "double"].includes(opts.sides) || !PRINT_BINDINGS.includes(opts.binding)
+        || ![undefined, true, false].includes(opts.laminate) || ![undefined, true, false].includes(opts.passport)) {
         throw badRequest("Print options look wrong");
       }
+      // Laminated sheets are handed over loose; passport photos are their own job.
+      if (opts.laminate && (opts.binding !== "none" || opts.passport)) throw badRequest("Laminated pages can't be bound");
+      if (opts.passport && (pages !== 1 || opts.binding !== "none")) throw badRequest("Passport photo options look wrong");
       if (!fileId) throw badRequest(`Please upload ${fileName} again`);
       const file = ObjectId.isValid(fileId) ? await c.printFileDocs.findOne({ _id: new ObjectId(fileId) }) : null;
       if (!file || file.metadata.userId !== userId || file.metadata.jobId) throw badRequest(`Please upload ${fileName} again`);
       if (file.metadata.pages && pages > file.metadata.pages) throw badRequest(`${fileName} only has ${file.metadata.pages} pages`);
+      if ((file.metadata.contentType === "image/jpeg") !== !!opts.passport) {
+        throw badRequest(opts.passport ? "Upload a photo for passport photos" : "Upload a PDF to print");
+      }
       items.push({
         productId: line.productId.startsWith("print-") ? line.productId : `print-${fileId}`,
         name: `${file.filename} (${describePrint(pages, opts)})`, price: computePrintPrice(pages, opts).total, qty: 1,
-        deptId: PRINT_DEPT_ID, print: { fileName: file.filename, pages, fileId, ...opts },
+        deptId: PRINT_DEPT_ID, print: { fileName: file.filename, pages, fileId, ...opts, ...(instructions && { instructions }) },
       });
       continue;
     }
@@ -192,10 +200,10 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
     // Print lines become jobs in the admin print queue.
     const printOrder = orders.find(o => o.departmentId === PRINT_DEPT_ID);
     for (const i of items.filter(x => x.print)) {
-      const { fileName, pages, fileId, ...options } = i.print!;
+      const { fileName, pages, fileId, instructions, ...options } = i.print!;
       const jobId = newId("pj");
       await c.printJobs.insertOne({
-        _id: jobId, orderId: printOrder!.id, userId, fileName, pages, options, fileId,
+        _id: jobId, orderId: printOrder!.id, userId, fileName, pages, options, fileId, ...(instructions && { instructions }),
         price: i.price, status: "queued", createdAt: now,
       } as never);
       await c.printFileDocs.updateOne({ _id: new ObjectId(fileId!) }, { $set: { "metadata.jobId": jobId } });

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, LogOut, Menu, Zap } from "lucide-react";
+import { Bell, KeyRound, LogOut, Menu, Zap } from "lucide-react";
 import { api, USE_MOCK } from "@bit/shared";
 import { Button, Logo as BrandLogo, Sheet, ThemeToggle, cn } from "@bit/ui";
+import { ChangePasswordDialog } from "../components/ChangePasswordDialog";
 import { ROLE_LABEL, useStaffAuth } from "../features/auth/staffStore";
 import { NAV } from "../nav";
 
@@ -44,6 +45,7 @@ export function AdminLayout() {
   const { staff, logout } = useStaffAuth();
   const { pathname } = useLocation();
   const [drawer, setDrawer] = useState(false);
+  const [changingPw, setChangingPw] = useState(false);
   const [date, setDate] = useState(() => new Date().toLocaleDateString("en-CA"));
   if (!staff) return <Navigate to="/login" replace state={{ from: pathname }} />;
 
@@ -63,6 +65,9 @@ export function AdminLayout() {
             <Button variant="outline" size="sm" className="mx-3"><Zap className="size-3.5 text-warning" /> Simulate new order</Button>
           )}
           <p className="px-3 text-xs text-muted">{staff.name} · {ROLE_LABEL[staff.role]}</p>
+          <Button variant="outline" size="sm" className="mx-3" onClick={() => { setDrawer(false); setChangingPw(true); }}>
+            <KeyRound className="size-3.5" /> Change password
+          </Button>
         </div>
       </Sheet>
 
@@ -82,6 +87,7 @@ export function AdminLayout() {
             <p className="text-xs font-semibold">{staff.name}</p>
             <p className="text-[11px] text-muted">{ROLE_LABEL[staff.role]}</p>
           </div>
+          <Button variant="ghost" size="sm" className="max-sm:hidden" aria-label="Change password" title="Change password" onClick={() => setChangingPw(true)}><KeyRound className="size-4" /></Button>
           <Button variant="ghost" size="sm" aria-label="Log out" onClick={logout}><LogOut className="size-4" /></Button>
         </div>
       </header>
@@ -89,6 +95,7 @@ export function AdminLayout() {
       <main className="px-4 py-6 lg:px-6">
         <Outlet context={{ date }} />
       </main>
+      {changingPw && <ChangePasswordDialog onClose={() => setChangingPw(false)} />}
     </div>
   );
 }

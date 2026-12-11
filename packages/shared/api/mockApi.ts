@@ -4,7 +4,7 @@ import type {
   CreateOrderInput, DashboardStats, Department, Order, OrderStatus, PrintJob,
   Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
 } from "../types";
-import { ACTIVE_STATUSES, DEMO_OTP, isService } from "../constants";
+import { ACTIVE_STATUSES, DEMO_OTP, DEMO_PASSWORD, isService } from "../constants";
 import { groupBy } from "../format";
 import { computePrintPrice, describePrint, MAX_PRINT_PAGES, PRINT_DEPT_ID } from "../print";
 
@@ -130,49 +130,39 @@ function buildStats(date: string): DashboardStats {
 }
 
 export const mockApi = {
-  // ── Auth (students)
-  async sendOtp(_email: string) {
+  // ── Auth (students): mobile number + SMS code (always DEMO_OTP here)
+  async sendOtp(phone: string) {
     await wait();
+    if (!/^[6-9]\d{9}$/.test(phone)) throw new Error("Enter a 10-digit mobile number");
   },
-  async verifyOtp(email: string, otp: string) {
+  async verifyOtp(phone: string, otp: string) {
     await wait();
     if (otp !== DEMO_OTP) throw new Error("Wrong OTP");
-    email = email.toLowerCase();
-    let user = db.users.find(u => u.email === email);
+    let user = db.users.find(u => u.phone === phone);
     if (!user) {
       // New student: blank profile, so the app sends them to /profile/setup.
-      user = { id: uid("u"), email, name: "", rollNo: "", hostel: "", room: "", phone: "" };
+      user = { id: uid("u"), name: "", rollNo: "", hostel: "", room: "", phone };
       db.users.push(user); save();
     }
     return { user: out(user), token: "demo" };
   },
-  async updateProfile(userId: string, patch: Partial<Omit<User, "id" | "email">>) {
+  async updateProfile(userId: string, patch: Partial<Omit<User, "id" | "email" | "phone">>) {
     await wait();
     const u = db.users.find(x => x.id === userId) ?? notFound("User");
     Object.assign(u, patch); save();
     return out(u);
   },
 
-  /** Which login an email belongs to: staff (admin app) or student (shop). */
-  async identify(email: string) {
-    await wait(200);
-    email = email.trim().toLowerCase();
-    if (db.staff.some(s => s.email === email && s.isActive)) return { kind: "staff" as const };
-    return { kind: "student" as const };
-  },
-
-  // ── Auth (staff) — demo credentials only
-  /** Sends a login code to an active staff member's email. */
-  async staffLogin(email: string) {
+  // ── Auth (staff): email + password. Every demo account uses DEMO_PASSWORD.
+  async staffLogin(email: string, password: string) {
     await wait();
     const s = db.staff.find(x => x.email === email.trim().toLowerCase() && x.isActive);
-    if (!s) throw new Error("No active staff account uses this email. Ask a super admin to add you.");
+    if (!s || password !== DEMO_PASSWORD) throw new Error("Wrong email or password");
+    return { staff: out<Staff>({ ...s, hasPassword: true }), token: "demo-staff" };
   },
-  async staffVerifyOtp(email: string, otp: string) {
+  async changeStaffPassword(_current: string, _next: string) {
     await wait();
-    if (otp !== DEMO_OTP) throw new Error("Wrong OTP");
-    const s = db.staff.find(x => x.email === email.toLowerCase()) ?? notFound("Staff");
-    return { staff: out(s), token: "demo-staff" };
+    return { token: "demo-staff" };
   },
 
   // ── Catalog
@@ -187,9 +177,8 @@ export const mockApi = {
   },
 
   /** `dept` accepts a department id or slug. Admin passes includeInactive. */
-  async getProducts({ dept, q, includeInactive, maxPrice, goodsOnly }: {
+  async getProducts({ dept, q, includeInactive, goodsOnly }: {
     dept?: string; q?: string; includeInactive?: boolean;
-    /** Paise, inclusive. Used by the ₹99 Store. */ maxPrice?: number;
     /** Leave out print services (per-page items). */ goodsOnly?: boolean;
   } = {}) {
     await wait();
@@ -198,7 +187,6 @@ export const mockApi = {
     return out(db.products.filter(p =>
       (includeInactive || p.isActive) &&
       (!dept || p.departmentId === d?.id) &&
-      (maxPrice == null || p.price <= maxPrice) &&
       (!goodsOnly || !isService(p)) &&
       (!needle || p.name.toLowerCase().includes(needle) || p.tags.some(t => t.includes(needle)))));
   },
@@ -220,6 +208,16 @@ export const mockApi = {
     }
     save();
     return out(product);
+  },
+  /** Demo build: no Cloudinary, so the photo is kept in the browser as a data URL. */
+  async uploadProductImage(file: File) {
+    await wait();
+    return await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(new Error("Couldn't read that photo"));
+      r.readAsDataURL(file);
+    });
   },
   async deleteProduct(id: string) {
     await wait();
@@ -251,9 +249,9 @@ export const mockApi = {
     // Print lines become jobs in the admin print queue.
     const printOrder = orders.find(o => o.departmentId === PRINT_DEPT_ID);
     input.lines.filter(l => l.print).forEach(l => {
-      const { fileName, pages, ...options } = l.print!;
+      const { fileName, pages, fileId: _f, instructions, ...options } = l.print!;
       db.printJobs.unshift({
-        id: uid("pj"), orderId: printOrder!.id, userId: input.userId, fileName, pages, options,
+        id: uid("pj"), orderId: printOrder!.id, userId: input.userId, fileName, pages, options, ...(instructions && { instructions }),
         price: computePrintPrice(pages, options).total, status: "queued", createdAt: new Date().toISOString(),
       });
     });
@@ -320,7 +318,7 @@ export const mockApi = {
 
   // ── Print
   /** The mock keeps no files; the page count comes from the browser. */
-  async uploadPrintFile(file: File) { await wait(300); return { fileId: `mock-${file.name}`, pages: 0 }; },
+  async uploadPrintFile(file: File) { await wait(300); return { fileId: `mock-${file.name}`, pages: file.type === "image/jpeg" ? 1 : 0 }; },
   async getPrintFile(_jobId: string): Promise<Blob> { await wait(); throw new Error("Files aren't stored in the demo build"); },
   async getPrintJobs() { await wait(); return out(db.printJobs); },
   async updatePrintJob(id: string, status: PrintJob["status"]) {
@@ -335,12 +333,12 @@ export const mockApi = {
   async getUsers({ q }: { q?: string } = {}) {
     await wait();
     const n = q?.trim().toLowerCase();
-    return out(db.users.filter(u => !n || [u.name, u.email, u.rollNo, u.phone].some(f => f.toLowerCase().includes(n))));
+    return out(db.users.filter(u => !n || [u.name, u.phone, u.rollNo, u.email ?? ""].some(f => f.toLowerCase().includes(n))));
   },
   async setCodBlocked(userId: string, blocked: boolean) {
     await wait();
     const u = db.users.find(x => x.id === userId) ?? notFound("User");
-    audit("student.cod", u.email, { codBlocked: !!u.codBlocked }, { codBlocked: blocked });
+    audit("student.cod", u.phone, { codBlocked: !!u.codBlocked }, { codBlocked: blocked });
     u.codBlocked = blocked; save();
     return out(u);
   },
@@ -348,7 +346,7 @@ export const mockApi = {
     await wait();
     return out(db.staff);
   },
-  async saveStaff(input: Omit<Staff, "id"> & { id?: string }) {
+  async saveStaff({ password: _pw, ...input }: Omit<Staff, "id" | "hasPassword"> & { id?: string; password?: string }) {
     await wait();
     const i = input.id ? db.staff.findIndex(s => s.id === input.id) : -1;
     const s: Staff = { ...(i >= 0 ? db.staff[i] : {}), ...input, id: input.id ?? uid("s") };

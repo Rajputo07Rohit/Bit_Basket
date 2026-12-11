@@ -8,6 +8,7 @@ import { ArrowLeft, Archive } from "lucide-react";
 import { api, isService, SERVICE_STOCK, toPaise, toRupees, type Product } from "@bit/shared";
 import { Button, Card, ConfirmDialog, Input, Select, buttonClass } from "@bit/ui";
 import { PageHeader, QueryView } from "../components/common";
+import { PhotoField } from "../components/PhotoField";
 import { useAction, useDepartments, useMyDeptFilter } from "../hooks";
 
 const schema = z.object({
@@ -99,7 +100,9 @@ function Editor({ product }: { product?: Product }) {
               <Input label="Warn when stock is at or below" type="number" min={0} error={errors.lowStockAt?.message} {...register("lowStockAt")} />
             </>
           )}
-          <div className="sm:col-span-2"><Input label="Image URL (optional)" placeholder="/img/product.webp" {...register("image")} /></div>
+          <div className="sm:col-span-2">
+            <PhotoField value={watch("image")} onChange={url => setValue("image", url, { shouldDirty: true })} />
+          </div>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input type="checkbox" className="size-4 accent-[var(--color-brand)]" {...register("isActive")} />
             Visible in the shop

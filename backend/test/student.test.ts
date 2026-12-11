@@ -15,8 +15,9 @@ import { MAX_UNORDERED_PER_STUDENT, sweepUnorderedFiles, UNORDERED_TTL_MS } from
 import { seed } from "../src/seed";
 
 const OTP = "135790";
+const PW = "test-password-1";
 let app: Express;
-let openApp: Express; // STUDENT_EMAIL_DOMAIN not set: any email is a student
+const texts: { phone: string; code: string }[] = [];
 let client: MongoClient;
 let c: Collections;
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -25,19 +26,19 @@ before(async () => {
   assert.notEqual(env.testDbName, env.dbName, "Test database must differ from the real one");
   const conn = await connect(env.mongoUri, env.testDbName);
   client = conn.client;
-  await seed(conn.db);
+  await seed(conn.db, { staffPassword: PW });
   c = collections(conn.db);
-  // These tests run with the college-only rule switched on (STUDENT_EMAIL_DOMAIN).
-  app = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, sendOtp: () => {}, payments: "simulated", paymentDelayMs: 0, studentEmailDomain: "@bitmesra.ac.in" });
-  openApp = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, sendOtp: () => {}, payments: "simulated", paymentDelayMs: 0 });
+  app = createApp(c, { jwtSecret: "test-secret", otpDevCode: OTP, sendOtp: (phone, code) => { texts.push({ phone, code }); }, payments: "simulated", paymentDelayMs: 0 });
 });
 after(async () => { await client?.close(); });
 
-async function studentLogin(email: string) {
-  await request(app).post("/api/auth/student/send-otp").send({ email }).expect(204);
-  const r = await request(app).post("/api/auth/student/verify").send({ email, otp: OTP }).expect(200);
-  return r.body as { user: { id: string; name: string }; token: string };
+async function studentLogin(phone: string) {
+  await request(app).post("/api/auth/student/send-otp").send({ phone }).expect(204);
+  const r = await request(app).post("/api/auth/student/verify").send({ phone, otp: OTP }).expect(200);
+  return r.body as { user: { id: string; name: string; phone: string }; token: string };
 }
+const staffLogin = async (email: string) =>
+  (await request(app).post("/api/auth/staff/login").send({ email, password: PW }).expect(200)).body.token as string;
 
 /** A tiny valid-looking 3-page PDF. */
 const pdf = (pages: number) => Buffer.from(`%PDF-1.4\n${Array.from({ length: pages }, (_, i) => `${i + 3} 0 obj << /Type /Page /Parent 2 0 R >> endobj`).join("\n")}\n2 0 obj << /Type /Pages /Count ${pages} >> endobj\n%%EOF`, "latin1");
@@ -48,46 +49,50 @@ const line = (productId: string, deptId: string, qty = 1) => ({ productId, deptI
 const addr = { hostel: "Hostel 5", room: "204" };
 
 describe("student login and profile", () => {
-  test("only BIT emails get a code; resends are throttled", async () => {
-    const r = await request(app).post("/api/auth/student/send-otp").send({ email: "someone@gmail.com" }).expect(400);
-    assert.match(r.body.error, /@bitmesra\.ac\.in/);
-    await request(app).post("/api/auth/student/send-otp").send({ email: "21bcs1234@bitmesra.ac.in" }).expect(204);
-    await request(app).post("/api/auth/student/send-otp").send({ email: "21bcs1234@bitmesra.ac.in" }).expect(429);
+  test("a code is texted to valid mobile numbers only; resends are throttled", async () => {
+    const r = await request(app).post("/api/auth/student/send-otp").send({ phone: "12345" }).expect(400);
+    assert.match(r.body.error, /10-digit mobile/);
+    await request(app).post("/api/auth/student/send-otp").send({ phone: "+91 98765 43210" }).expect(204);
+    assert.deepEqual(texts.at(-1), { phone: "9876543210", code: OTP });
+    await request(app).post("/api/auth/student/send-otp").send({ phone: "9876543210" }).expect(429);
   });
 
-  test("a returning student gets their profile; wrong codes fail", async () => {
-    await request(app).post("/api/auth/student/verify").send({ email: "21bcs1234@bitmesra.ac.in", otp: "000000" }).expect(401);
-    const r = await request(app).post("/api/auth/student/verify").send({ email: "21BCS1234@bitmesra.ac.in", otp: OTP }).expect(200);
+  test("a returning student (matched by their profile phone) gets their profile for 15 days; wrong codes fail", async () => {
+    await request(app).post("/api/auth/student/verify").send({ phone: "9876543210", otp: "000000" }).expect(401);
+    const r = await request(app).post("/api/auth/student/verify").send({ phone: "09876543210", otp: OTP }).expect(200);
     assert.equal(r.body.user.name, "Aarav Sharma");
+    const { exp, iat } = JSON.parse(Buffer.from(r.body.token.split(".")[1], "base64url").toString());
+    assert.equal(exp - iat, 15 * 24 * 3600);
     aarav = r.body.token;
+    await request(app).post("/api/auth/student/verify").send({ phone: "9876543210", otp: OTP }).expect(401); // works once
+  });
+
+  test("one number gets at most 5 codes an hour", async () => {
+    const phone = "9000011111";
+    for (let i = 0; i < 5; i++) {
+      await c.otps.deleteOne({ _id: `student:${phone}` }); // skip the 30-second wait
+      await request(app).post("/api/auth/student/send-otp").send({ phone }).expect(204);
+    }
+    await c.otps.deleteOne({ _id: `student:${phone}` });
+    const r = await request(app).post("/api/auth/student/send-otp").send({ phone }).expect(429);
+    assert.match(r.body.error, /an hour/);
   });
 
   test("a new student starts with a blank profile and must complete it before ordering", async () => {
-    const s = await studentLogin("25new0001@bitmesra.ac.in");
+    const s = await studentLogin("9123456789");
     fresh = s.token;
     assert.equal(s.user.name, "");
+    assert.equal(s.user.phone, "9123456789");
     const o = await request(app).post("/api/orders").set(auth(fresh)).send({ lines: [line("p7", "d3")], address: addr, paymentMode: "upi" }).expect(400);
     assert.match(o.body.error, /complete your profile/);
-    const bad = await request(app).patch("/api/me").set(auth(fresh)).send({ phone: "12345" }).expect(400);
-    assert.match(bad.body.error, /mobile/);
     const p = await request(app).patch("/api/me").set(auth(fresh))
-      .send({ name: "New Student", rollNo: "BTECH/20001/25", hostel: "Hostel 2", room: "110", phone: "9123456789", email: "hacker@x.com", codBlocked: false }).expect(200);
+      .send({ name: "New Student", rollNo: "BTECH/20001/25", hostel: "Hostel 2", room: "110", phone: "9000000000", codBlocked: true }).expect(200);
     assert.equal(p.body.name, "New Student");
-    assert.equal(p.body.email, "25new0001@bitmesra.ac.in", "email can't be changed");
-  });
-
-  test("identify sends staff to the admin login and students to the shop", async () => {
-    assert.deepEqual((await request(app).post("/api/auth/identify").send({ email: "Neha@BitBasket.in" }).expect(200)).body, { kind: "staff" });
-    assert.deepEqual((await request(app).post("/api/auth/identify").send({ email: "22bme0001@bitmesra.ac.in" }).expect(200)).body, { kind: "student" });
-    await request(app).post("/api/auth/identify").send({ email: "someone@gmail.com" }).expect(400);
-  });
-
-  test("with no STUDENT_EMAIL_DOMAIN, any email logs in as a student (staff still go to admin)", async () => {
-    assert.deepEqual((await request(openApp).post("/api/auth/identify").send({ email: "Someone.Else@gmail.com" }).expect(200)).body, { kind: "student" });
-    assert.deepEqual((await request(openApp).post("/api/auth/identify").send({ email: "neha@bitbasket.in" }).expect(200)).body, { kind: "staff" });
-    await request(openApp).post("/api/auth/student/send-otp").send({ email: "someone.else@gmail.com" }).expect(204);
-    const r = await request(openApp).post("/api/auth/student/verify").send({ email: "someone.else@gmail.com", otp: OTP }).expect(200);
-    assert.equal(r.body.user.email, "someone.else@gmail.com");
+    assert.equal(p.body.phone, "9123456789", "the login phone can't be changed");
+    assert.equal(p.body.codBlocked, undefined);
+    // Logging in again finds the same account.
+    await c.otps.deleteOne({ _id: "student:9123456789" }); // skip the 30-second wait
+    assert.equal((await studentLogin("9123456789")).user.id, s.user.id);
   });
 
   test("student tokens can't open staff areas", async () => {
@@ -184,12 +189,23 @@ describe("placing orders", () => {
     const min = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "upi" }).expect(400);
     assert.match(min.body.error, /Minimum order/);
     await c.settings.updateOne({ _id: "global" }, { $set: { minOrder: 0 } });
-    await c.users.updateOne({ email: "21bcs1234@bitmesra.ac.in" }, { $set: { codBlocked: true } });
+    await c.users.updateOne({ phone: "9876543210" }, { $set: { codBlocked: true } });
     const blocked = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(400);
     assert.match(blocked.body.error, /not available on your account/);
-    await c.users.updateOne({ email: "21bcs1234@bitmesra.ac.in" }, { $set: { codBlocked: false } });
+    await c.users.updateOne({ phone: "9876543210" }, { $set: { codBlocked: false } });
     const ok = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(201);
     assert.equal(ok.body[0].status, "placed", "COD goes straight to the shop");
+  });
+
+  test("without a payment gateway only cash on delivery is accepted", async () => {
+    const codOnly = createApp(c, { jwtSecret: "test-secret", payments: "off" });
+    const before = await c.orders.countDocuments();
+    for (const paymentMode of ["upi", "card"]) {
+      const r = await request(codOnly).post("/api/orders").set(auth(aarav)).send({ lines: [line("p8", "d3", 2)], address: addr, paymentMode }).expect(400);
+      assert.match(r.body.error, /cash on delivery/);
+    }
+    assert.equal(await c.orders.countDocuments(), before);
+    assert.equal((await request(codOnly).get("/api/settings").expect(200)).body.onlinePayments, false);
   });
 
   test("unpaid online orders expire after the payment window and release stock", async () => {
@@ -230,8 +246,7 @@ describe("print orders", () => {
   });
 
   test("print staff can download the file; it's deleted once the order is delivered", async () => {
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "ravi@bitbasket.in" }).expect(204);
-    staffToken = (await request(app).post("/api/auth/staff/verify").send({ email: "ravi@bitbasket.in", otp: OTP }).expect(200)).body.token;
+    staffToken = await staffLogin("ravi@bitbasket.in");
     const jobs = await request(app).get("/api/print-jobs").set(auth(staffToken)).expect(200);
     const job = jobs.body.find((j: { fileId?: string }) => j.fileId === fileId);
     assert.ok(job, "the new job is in the queue");
@@ -247,6 +262,58 @@ describe("print orders", () => {
   });
 });
 
+describe("lamination and passport photos", () => {
+  const up = (body: Buffer, type: string, name: string) =>
+    request(app).post("/api/print-files").set(auth(aarav)).set("Content-Type", type).set("X-File-Name", name).send(body);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+  const order = (print: Record<string, unknown>) => request(app).post("/api/orders").set(auth(aarav))
+    .send({ lines: [{ productId: "print-x", deptId: "d1", qty: 1, name: "x", price: 1, print }], address: addr, paymentMode: "cod" });
+
+  test("lamination is ₹20 per A4 sheet and can't be combined with binding", async () => {
+    const fileId = (await up(pdf(3), "application/pdf", "cert.pdf").expect(201)).body.fileId;
+    const base = { fileName: "cert.pdf", pages: 3, fileId, color: "bw", sides: "double", copies: 2, laminate: true };
+    const bound = await order({ ...base, binding: "spiral" }).expect(400);
+    assert.match(bound.body.error, /can't be bound/);
+    const r = await order({ ...base, binding: "none" }).expect(201);
+    // 3 pages 2-sided = 1 full sheet (₹3) + 1 single page (₹2) = ₹5 a copy.
+    // 2 sheets × 2 copies = 4 sheets laminated.
+    assert.equal(r.body[0].subtotal, 500 * 2 + 4 * 2000);
+    assert.match(r.body[0].items[0].name, /Laminated/);
+  });
+
+  test("printing instructions are saved on the job for the print shop", async () => {
+    const fileId = (await up(pdf(2), "application/pdf", "notes.pdf").expect(201)).body.fileId;
+    const base = { fileName: "notes.pdf", pages: 2, fileId, color: "bw", sides: "single", copies: 1, binding: "none" };
+    await order({ ...base, instructions: "x".repeat(301) }).expect(400);
+    await order({ ...base, instructions: "  Only page 2, landscape  " }).expect(201);
+    const job = await c.printJobs.findOne({ fileId } as never) as { instructions?: string } | null;
+    assert.equal(job?.instructions, "Only page 2, landscape");
+  });
+
+  test("passport photos: a JPEG upload, ₹35 per set of 5", async () => {
+    const notPhoto = await up(Buffer.from("%PDF-1.4 nope"), "image/jpeg", "me.jpg").expect(400);
+    assert.match(notPhoto.body.error, /photo/);
+    const photo = await up(jpeg, "image/jpeg", "me.jpg").expect(201);
+    assert.equal(photo.body.pages, 1);
+    const base = { fileName: "me.jpg", pages: 1, fileId: photo.body.fileId, color: "color", sides: "single", binding: "none" };
+    // A photo can't be sent as a normal print job, and a PDF can't be passport photos.
+    assert.match((await order({ ...base, copies: 2 }).expect(400)).body.error, /Upload a PDF/);
+    const pdfId = (await up(pdf(1), "application/pdf", "x.pdf").expect(201)).body.fileId;
+    assert.match((await order({ ...base, fileId: pdfId, copies: 2, passport: true }).expect(400)).body.error, /Upload a photo/);
+    await order({ ...base, copies: 2, passport: true, laminate: true }).expect(400);
+
+    const r = await order({ ...base, copies: 2, passport: true }).expect(201);
+    assert.equal(r.body[0].subtotal, 2 * 3500);
+    assert.match(r.body[0].items[0].name, /Passport photos · 2 sets \(10 pcs\)/);
+
+    const staff = await staffLogin("ravi@bitbasket.in");
+    const job = (await request(app).get("/api/print-jobs").set(auth(staff)).expect(200)).body.find((j: { fileId?: string }) => j.fileId === photo.body.fileId);
+    assert.equal(job.options.passport, true);
+    const dl = await request(app).get(`/api/print-jobs/${job.id}/file`).set(auth(staff)).expect(200);
+    assert.equal(dl.headers["content-type"], "image/jpeg");
+  });
+});
+
 describe("print file storage", () => {
   const upload = (token: string, body: Buffer, a = app) =>
     request(a).post("/api/print-files").set(auth(token)).set("Content-Type", "application/pdf").send(body);
@@ -257,13 +324,9 @@ describe("print file storage", () => {
   let printToken = "";
 
   before(async () => {
-    await c.otps.deleteOne({ _id: "staff:ravi@bitbasket.in" });
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "ravi@bitbasket.in" }).expect(204);
-    printToken = (await request(app).post("/api/auth/staff/verify").send({ email: "ravi@bitbasket.in", otp: OTP }).expect(200)).body.token;
+    printToken = await staffLogin("ravi@bitbasket.in");
     await c.printFiles.drop().catch(() => { /* empty */ });
-    await c.otps.deleteOne({ _id: "staff:neha@bitbasket.in" });
-    await request(app).post("/api/auth/staff/send-otp").send({ email: "neha@bitbasket.in" }).expect(204);
-    managerToken = (await request(app).post("/api/auth/staff/verify").send({ email: "neha@bitbasket.in", otp: OTP }).expect(200)).body.token;
+    managerToken = await staffLogin("neha@bitbasket.in");
   });
 
   test("compressible PDFs are stored gzipped and download byte-for-byte the same", async () => {

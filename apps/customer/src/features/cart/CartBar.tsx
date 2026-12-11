@@ -11,7 +11,7 @@ export function CartBar() {
   const { count, subtotal } = cartTotals(lines);
   if (!count) return null;
   return (
-    <div className="fixed inset-x-0 bottom-[4.5rem] z-20 mx-auto max-w-xl px-3 pb-[env(safe-area-inset-bottom)] md:hidden">
+    <div className="fixed inset-x-0 bottom-(--tabbar-h) z-20 mx-auto max-w-xl px-3 pb-2 md:hidden">
       <Link to="/cart" className="flex items-center gap-3 rounded-2xl bg-brand py-2.5 pr-3 pl-2.5 text-white shadow-float transition-transform active:scale-[0.98]">
         <span className="flex -space-x-2">
           {lines.slice(0, 3).map(l => (

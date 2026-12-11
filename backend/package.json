@@ -7,6 +7,7 @@
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
     "start": "tsx --env-file-if-exists=.env src/server.ts",
     "seed": "tsx --env-file-if-exists=.env src/seed.ts",
+    "set-password": "tsx --env-file-if-exists=.env src/setPassword.ts",
     "test": "tsx --env-file-if-exists=.env --test --test-concurrency=1 test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
@@ -16,7 +17,6 @@
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongodb": "^6.22.0",
-    "nodemailer": "^10.6.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
@@ -24,10 +24,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.20.7",
-    "@types/nodemailer": "^8.0.2",
-    "@types/smtp-server": "^3.5.13",
     "@types/supertest": "^7.2.1",
-    "smtp-server": "^3.21.7",
     "supertest": "^7.3.2",
     "typescript": "^7.0.2"
   },

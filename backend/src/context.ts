@@ -2,24 +2,22 @@ import type { Staff } from "@bit/shared/types";
 import type { Collections } from "./db";
 import { newId } from "./db";
 import { nowIso } from "./http";
+import type { CloudinaryConfig } from "./cloudinary";
 
 export interface Config {
   jwtSecret: string;
-  /** Fixed OTP while no email service is wired up. Unset → random codes. */
+  /** Fixed OTP for testing without SMS. Unset → random codes. */
   otpDevCode?: string;
-  /** Where to send a staff OTP. Defaults to printing it in the server log. */
-  sendOtp?: (email: string, code: string) => Promise<void> | void;
-  /**
-   * Only emails ending with this (e.g. "@bitmesra.ac.in") can log in as students.
-   * Unset = any email can log in as a student.
-   */
-  studentEmailDomain?: string;
+  /** Texts a student's login code. Defaults to printing it in the server log. */
+  sendOtp?: (phone: string, code: string) => Promise<void> | void;
   /** "simulated" = fake gateway that always approves; "off" = online payment unavailable. */
   payments?: "simulated" | "off";
   /** Pause before the simulated gateway answers (tests set 0). */
   paymentDelayMs?: number;
   /** Database size limit in MB (512 on the free MongoDB plan). Print uploads pause near it. */
   storageLimitMb?: number;
+  /** Where product photos are uploaded. Unset = photo upload is off. */
+  cloudinary?: CloudinaryConfig;
 }
 
 export interface Ctx { c: Collections; config: Config }

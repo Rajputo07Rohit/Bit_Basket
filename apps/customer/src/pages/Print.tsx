@@ -2,17 +2,19 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { api, MAX_PRINT_FILE_MB, MAX_PRINT_PAGES, PRINT_DEPT_ID, computePrintPrice, describePrint, formatPrice, type PrintOptions as Opts } from "@bit/shared";
-import { Button, Card, Input } from "@bit/ui";
+import { api, MAX_PRINT_FILE_MB, MAX_PRINT_INSTRUCTIONS, MAX_PRINT_PAGES, PRINT_DEPT_ID, computePrintPrice, describePrint, formatPrice, type PrintOptions as Opts } from "@bit/shared";
+import { Button, Card, Input, Textarea } from "@bit/ui";
 import { useDeptMap } from "../hooks/useDepartments";
 import { useCart } from "../features/cart/cartStore";
 import { FileDrop } from "../features/print/FileDrop";
 import { CopiesStepper, PrintOptions } from "../features/print/PrintOptions";
 import { BindingDialog } from "../features/print/BindingDialog";
 import { PriceSummary } from "../features/print/PriceSummary";
+import { PassportPhotos } from "../features/print/PassportPhotos";
 import { countPdfPages } from "../features/print/pdfPages";
 import { ClosedBanner } from "../features/catalog/ClosedBanner";
 import { PageHeader } from "../layouts/PageHeader";
+import { MobileActionBar } from "../layouts/MobileActionBar";
 
 const DEFAULTS: Opts = { color: "bw", sides: "single", copies: 1, binding: "none" };
 
@@ -26,6 +28,9 @@ export default function Print() {
   const [uploading, setUploading] = useState(false);
   const [opts, setOpts] = useState<Opts>(DEFAULTS);
   const [askBinding, setAskBinding] = useState(false);
+  const [instructions, setInstructions] = useState("");
+  /** Laminated sheets stay loose, so there's no binding to ask about. */
+  const next = () => (opts.laminate ? void addToCart() : setAskBinding(true));
   const closed = dept ? !dept.isOpen : false;
   const total = computePrintPrice(pages, opts).total;
   const ready = !!file && pages >= 1 && pages <= MAX_PRINT_PAGES && !closed;
@@ -57,7 +62,7 @@ export default function Print() {
       add({
         productId: `print-${fileId}`, deptId: PRINT_DEPT_ID, price: total,
         name: `${file.name} · ${describePrint(pages, opts)}`,
-        print: { fileName: file.name, pages, fileId, ...opts },
+        print: { fileName: file.name, pages, fileId, ...opts, ...(instructions.trim() && { instructions: instructions.trim() }) },
       });
       setAskBinding(false);
       toast.success("Print job added to cart");
@@ -90,7 +95,7 @@ export default function Print() {
           </Card>
 
           <Card>
-            <h2 className="mb-4 text-base font-bold">2 · B&amp;W or colour</h2>
+            <h2 className="mb-4 text-base font-bold">2 · Print options</h2>
             <PrintOptions value={opts} onChange={setOpts} />
           </Card>
 
@@ -98,26 +103,34 @@ export default function Print() {
             <h2 className="mb-4 text-base font-bold">3 · Number of copies</h2>
             <CopiesStepper value={opts.copies} onChange={copies => setOpts({ ...opts, copies })} />
           </Card>
+
+          <Card>
+            <h2 className="mb-1 text-base font-bold">4 · Instructions <span className="font-normal text-muted">(optional)</span></h2>
+            <Textarea aria-label="Printing instructions" rows={3} maxLength={MAX_PRINT_INSTRUCTIONS}
+              placeholder="e.g. Print only pages 3–10, landscape, staple each chapter separately"
+              hint={`${instructions.length}/${MAX_PRINT_INSTRUCTIONS} · The print shop reads this before printing.`}
+              value={instructions} onChange={e => setInstructions(e.target.value)} />
+          </Card>
         </div>
 
         <Card className="lg:sticky lg:top-24">
-          <h2 className="mb-3 text-base font-bold">4 · Review</h2>
+          <h2 className="mb-3 text-base font-bold">5 · Review</h2>
           <PriceSummary pages={pages} options={opts} />
-          <Button className="mt-4 hidden w-full lg:flex" disabled={!ready} onClick={() => setAskBinding(true)}>Continue <ArrowRight className="size-4" /></Button>
+          <Button className="mt-4 hidden w-full lg:flex" disabled={!ready} loading={uploading && !askBinding} onClick={next}>{opts.laminate ? "Add to cart" : "Continue"} <ArrowRight className="size-4" /></Button>
           <p className="mt-3 flex items-start gap-2 text-xs text-muted"><ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-brand" /> Your file is only used for this print and deleted after delivery.</p>
         </Card>
       </div>
+
+      <PassportPhotos closed={closed} />
 
       <BindingDialog open={askBinding} onOpenChange={o => !uploading && setAskBinding(o)} pages={pages} options={opts}
         onChange={binding => setOpts({ ...opts, binding })} onConfirm={addToCart} loading={uploading} />
 
       {/* Sticky action bar on phones and tablets */}
-      <div className="fixed inset-x-0 bottom-[4.5rem] z-20 border-t border-line/70 bg-card/95 px-4 py-3 backdrop-blur-lg md:bottom-0 lg:hidden">
-        <div className="mx-auto flex max-w-xl items-center gap-3">
-          <div className="shrink-0"><p className="text-[11px] text-muted">Total</p><p className="font-display text-lg font-extrabold tabular-nums">{formatPrice(total)}</p></div>
-          <Button className="flex-1" disabled={!ready} onClick={() => setAskBinding(true)}>{file ? "Continue" : "Upload a PDF first"} {file && <ArrowRight className="size-4" />}</Button>
-        </div>
-      </div>
+      <MobileActionBar className="md:block md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+        <div className="shrink-0"><p className="text-[11px] text-muted">Total</p><p className="font-display text-lg font-extrabold tabular-nums">{formatPrice(total)}</p></div>
+        <Button className="flex-1" disabled={!ready} loading={uploading && !askBinding} onClick={next}>{!file ? "Upload a PDF first" : opts.laminate ? "Add to cart" : "Continue"} {file && <ArrowRight className="size-4" />}</Button>
+      </MobileActionBar>
     </div>
   );
 }

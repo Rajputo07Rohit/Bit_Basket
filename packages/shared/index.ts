@@ -6,3 +6,4 @@ export type { Api } from "./api/client";
 export { resetDb, setActor } from "./mock/db";
 export * from "./visuals";
 export * from "./print";
+export * from "./images";

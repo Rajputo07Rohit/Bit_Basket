@@ -12,7 +12,7 @@ export default function Profile() {
   if (!user) return null;
 
   const rows: [string, string][] = [
-    ["Roll no.", user.rollNo], ["Phone", user.phone], ["Address", `${user.hostel} · Room ${user.room}`],
+    ["Roll no.", user.rollNo], ["Address", `${user.hostel} · Room ${user.room}`],
   ];
 
   return (
@@ -21,7 +21,7 @@ export default function Profile() {
         <span className="grid size-14 place-items-center rounded-full bg-white/20 font-display text-2xl font-extrabold ring-2 ring-white/40">{user.name.charAt(0)}</span>
         <div className="min-w-0">
           <h1 className="truncate text-xl font-extrabold">{user.name}</h1>
-          <p className="truncate text-sm opacity-90">{user.email}</p>
+          <p className="truncate text-sm tabular-nums opacity-90">+91 {user.phone}</p>
         </div>
       </div>
       <Card>

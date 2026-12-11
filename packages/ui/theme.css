@@ -64,8 +64,8 @@
 }
 
 @layer base {
-  html { -webkit-tap-highlight-color: transparent; }
-  body { @apply bg-surface text-ink font-sans antialiased text-sm; }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { @apply bg-surface text-ink font-sans antialiased text-sm; overflow-x: clip; }
   h1, h2, h3 { @apply font-display tracking-tight; }
   ::selection { background: var(--color-brand-soft); }
   button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }

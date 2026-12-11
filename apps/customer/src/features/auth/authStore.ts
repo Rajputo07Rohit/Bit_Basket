@@ -6,9 +6,9 @@ import { setAuthToken, setOnUnauthorized } from "@bit/shared";
 interface AuthState {
   user: User | null;
   token: string | null;
-  /** Email waiting for OTP verification. */
-  pendingEmail: string;
-  setPendingEmail: (email: string) => void;
+  /** Mobile number waiting for OTP verification. */
+  pendingPhone: string;
+  setPendingPhone: (phone: string) => void;
   setSession: (user: User, token: string) => void;
   setUser: (user: User) => void;
   logout: () => void;
@@ -17,9 +17,9 @@ interface AuthState {
 export const useAuth = create<AuthState>()(persist((set) => ({
   user: null,
   token: null,
-  pendingEmail: "",
-  setPendingEmail: (pendingEmail) => set({ pendingEmail }),
-  setSession: (user, token) => { setAuthToken(token); set({ user, token, pendingEmail: "" }); },
+  pendingPhone: "",
+  setPendingPhone: (pendingPhone) => set({ pendingPhone }),
+  setSession: (user, token) => { setAuthToken(token); set({ user, token, pendingPhone: "" }); },
   setUser: (user) => set({ user }),
   logout: () => { setAuthToken(null); set({ user: null, token: null }); },
 }), {

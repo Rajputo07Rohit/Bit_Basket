@@ -50,7 +50,6 @@ export const router = createBrowserRouter([
             { path: "/", lazy: page(() => import("./pages/Home")) },
             { path: "/c/:slug", lazy: page(() => import("./pages/Category")) },
             { path: "/p/:slug", lazy: page(() => import("./pages/ProductDetail")) },
-            { path: "/store-99", lazy: page(() => import("./pages/Store99")) },
             { path: "/search", lazy: page(() => import("./pages/Search")) },
             { path: "/print", lazy: page(() => import("./pages/Print")) },
             { path: "/cart", lazy: page(() => import("./pages/Cart")) },

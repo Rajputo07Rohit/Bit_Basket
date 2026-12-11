@@ -2,7 +2,7 @@ import express, { Router, type Request } from "express";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import type { Order, PrintJob, Staff } from "@bit/shared/types";
-import { MAX_PRINT_FILE_MB, PRINT_DEPT_ID } from "@bit/shared/print";
+import { MAX_PRINT_FILE_MB, MAX_PRINT_INSTRUCTIONS, PRINT_DEPT_ID } from "@bit/shared/print";
 import { deptScope, requireRole, requireStudent, ROLES } from "../auth";
 import { audit, type Ctx } from "../context";
 import { out, type Collections } from "../db";
@@ -47,6 +47,8 @@ const createBody = z.object({
     print: z.object({
       fileName: z.string().max(300), pages: z.number(), fileId: z.string().max(40).optional(),
       color: z.enum(["bw", "color"]), sides: z.enum(["single", "double"]), copies: z.number(), binding: z.enum(["none", "staple", "tape", "spiral"]),
+      laminate: z.boolean().optional(), passport: z.boolean().optional(),
+      instructions: z.string().trim().max(MAX_PRINT_INSTRUCTIONS, `Keep instructions under ${MAX_PRINT_INSTRUCTIONS} characters`).optional(),
     }).optional(),
   })).min(1, "Your cart is empty").max(100),
   address: z.object({ hostel: z.string().trim().min(1, "Pick your hostel").max(60), room: z.string().trim().min(1, "Enter your room").max(20) }),
@@ -72,6 +74,7 @@ export function orderRoutes({ c, config }: Ctx) {
 
   r.post("/orders", requireStudent, async (req, res) => {
     const input = parse(createBody, req.body);
+    if (input.paymentMode !== "cod" && config.payments !== "simulated") throw badRequest("Online payment isn't available yet. Please choose cash on delivery.");
     const orders = await placeOrders(c, req.student!.id, input as never);
     res.status(201).json(orders);
   });
@@ -92,7 +95,7 @@ export function orderRoutes({ c, config }: Ctx) {
     res.json(docs.map(d => out(d) as Order));
   });
 
-  /** Students upload the PDF first; the order then refers to it by fileId. */
+  /** Students upload the PDF (or passport photo JPEG) first; the order then refers to it by fileId. */
   r.post("/print-files", requireStudent,
     // Checked before reading the body, so a full database doesn't take in another 10 MB.
     async (req, _res, next) => {
@@ -104,17 +107,21 @@ export function orderRoutes({ c, config }: Ctx) {
       }
       next();
     },
-    express.raw({ type: "application/pdf", limit: `${MAX_PRINT_FILE_MB}mb` }),
+    express.raw({ type: ["application/pdf", "image/jpeg"], limit: `${MAX_PRINT_FILE_MB}mb` }),
     async (req, res) => {
       const body = req.body as Buffer;
       if (!Buffer.isBuffer(body) || !body.length) throw badRequest("Upload a PDF file");
-      const pages = countPdfPages(body);
+      const isPhoto = req.headers["content-type"] === "image/jpeg";
+      // Checked by content, not just the header: JPEGs start FF D8 FF.
+      if (isPhoto && !(body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff)) throw badRequest("This doesn't look like a photo");
+      const pages = isPhoto ? 1 : countPdfPages(body);
       if (pages < 0) throw badRequest("This doesn't look like a PDF file");
-      const raw = String(req.headers["x-file-name"] ?? "document.pdf");
-      let fileName = "document.pdf";
+      const fallback = isPhoto ? "photo.jpg" : "document.pdf";
+      const raw = String(req.headers["x-file-name"] ?? fallback);
+      let fileName = fallback;
       try { fileName = decodeURIComponent(raw); } catch { /* keep default */ }
-      fileName = fileName.replace(/[\\/\r\n"]/g, "_").slice(0, 200) || "document.pdf";
-      const { fileId } = await savePrintFile(c, req.student!.id, fileName, body, pages);
+      fileName = fileName.replace(/[\\/\r\n"]/g, "_").slice(0, 200) || fallback;
+      const { fileId } = await savePrintFile(c, req.student!.id, fileName, body, pages, isPhoto ? "image/jpeg" : "application/pdf");
       res.status(201).json({ fileId, pages });
     });
 
@@ -193,7 +200,7 @@ export function orderRoutes({ c, config }: Ctx) {
     res.json(jobs.map(j => ({ ...out(j), orderNo: byId.get(j.orderId)?.orderNo, orderStatus: byId.get(j.orderId)?.status })));
   });
 
-  /** The student's PDF, while the order is open (deleted after delivery or cancellation). */
+  /** The student's PDF or photo, while the order is open (deleted after delivery or cancellation). */
   r.get("/print-jobs/:id/file", requireRole(ROLES.OPS), async (req, res) => {
     printAccess(req.staff!);
     const j = await c.printJobs.findOne({ _id: req.params.id as string }) as (PrintJob & { _id: string }) | null;
@@ -201,7 +208,7 @@ export function orderRoutes({ c, config }: Ctx) {
     const file = j.fileId && ObjectId.isValid(j.fileId) ? await c.printFileDocs.findOne({ _id: new ObjectId(j.fileId) }) : null;
     if (!file) throw new HttpError(410, "The file is no longer available (it's deleted after delivery, cancellation or a storage cleanup)");
     const { stream, size } = readPrintFile(c, file);
-    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Type", file.metadata.contentType || "application/pdf");
     res.setHeader("Content-Length", String(size));
     res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
     await new Promise<void>((resolve, reject) => stream.on("error", reject).on("end", () => resolve()).pipe(res));

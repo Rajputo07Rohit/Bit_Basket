@@ -39,13 +39,15 @@ export async function uploadsPaused(c: Collections, incoming: number, limitMb?: 
 }
 
 /**
- * Stores a PDF, gzip-compressed if that saves at least 5%. Most PDFs are already compressed
- * inside, so the saving is often small; PDFs made from Word or slides shrink more.
+ * Stores a PDF (or a passport photo JPEG), gzip-compressed if that saves at least 5%. Most PDFs
+ * are already compressed inside, so the saving is often small; PDFs made from Word or slides
+ * shrink more. JPEGs never shrink, so they're stored as they are.
  */
-export async function savePrintFile(c: Collections, userId: string, fileName: string, body: Buffer, pages: number) {
-  const zipped = await gzipAsync(body, { level: 6 });
+export async function savePrintFile(c: Collections, userId: string, fileName: string, body: Buffer, pages: number,
+  contentType: "application/pdf" | "image/jpeg" = "application/pdf") {
+  const zipped = contentType === "application/pdf" ? await gzipAsync(body, { level: 6 }) : body;
   const useZip = zipped.length < body.length * 0.95;
-  const metadata: PrintFileMeta = { userId, pages, contentType: "application/pdf", size: body.length, ...(useZip ? { encoding: "gzip" as const } : {}) };
+  const metadata: PrintFileMeta = { userId, pages, contentType, size: body.length, ...(useZip ? { encoding: "gzip" as const } : {}) };
   const upload = c.printFiles.openUploadStream(fileName, { metadata });
   await new Promise<void>((resolve, reject) => upload.on("finish", () => resolve()).on("error", reject).end(useZip ? zipped : body));
   await trimUnordered(c, userId);

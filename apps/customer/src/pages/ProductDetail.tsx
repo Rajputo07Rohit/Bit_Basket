@@ -9,6 +9,7 @@ import { ProductImage } from "../features/catalog/ProductImage";
 import { ProductCard } from "../features/catalog/ProductCard";
 import { ClosedBanner } from "../features/catalog/ClosedBanner";
 import { PageHeader } from "../layouts/PageHeader";
+import { MobileActionBar } from "../layouts/MobileActionBar";
 
 export default function ProductDetail() {
   const { slug = "" } = useParams();
@@ -108,18 +109,16 @@ export default function ProductDetail() {
       )}
 
       {/* Sticky add bar on phones, above the bottom nav */}
-      <div className="fixed inset-x-0 bottom-[4.5rem] z-20 border-t border-line/70 bg-card/95 px-4 py-3 backdrop-blur-lg md:hidden">
-        <div className="mx-auto flex max-w-xl items-center gap-3">
-          <div className="shrink-0"><p className="font-display text-lg font-extrabold">{formatPrice(p.price)}</p><p className="text-[11px] text-muted">{p.unit}</p></div>
-          <div className="flex-1">{stepper}</div>
-          {cartCount > 0 && (
-            <Link to="/cart" aria-label={`View cart, ${cartCount} items`} className="relative grid size-11 shrink-0 place-items-center rounded-xl border border-brand/40 bg-brand-soft text-brand-dark">
-              <ShoppingBag className="size-5" />
-              <span className="absolute -top-1.5 -right-1.5 grid min-w-5 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">{cartCount}</span>
-            </Link>
-          )}
-        </div>
-      </div>
+      <MobileActionBar>
+        <div className="shrink-0"><p className="font-display text-lg font-extrabold">{formatPrice(p.price)}</p><p className="text-[11px] text-muted">{p.unit}</p></div>
+        <div className="flex-1">{stepper}</div>
+        {cartCount > 0 && (
+          <Link to="/cart" aria-label={`View cart, ${cartCount} items`} className="relative grid size-11 shrink-0 place-items-center rounded-xl border border-brand/40 bg-brand-soft text-brand-dark">
+            <ShoppingBag className="size-5" />
+            <span className="absolute -top-1.5 -right-1.5 grid min-w-5 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">{cartCount}</span>
+          </Link>
+        )}
+      </MobileActionBar>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, FileText, Printer } from "lucide-react";
+import { Camera, Download, FileText, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { api, describePrint, formatPrice, timeAgo, type PrintJob } from "@bit/shared";
 import { Badge, Button, Card, EmptyState, StatusBadge } from "@bit/ui";
@@ -36,7 +36,7 @@ export default function PrintJobs() {
 
   return (
     <>
-      <PageHeader title="Print jobs" description="Files students uploaded to print. Oldest first."
+      <PageHeader title="Print jobs" description="Files students uploaded to print, including lamination and passport photo jobs. Oldest first."
         actions={<Segmented value={tab} onChange={setTab} options={[{ value: "open", label: "To do" }, { value: "printed", label: "Printed" }]} />} />
       <QueryView query={q} title="Couldn't load print jobs">
         {jobs => {
@@ -51,10 +51,15 @@ export default function PrintJobs() {
                 return (
                   <Card key={j.id} className="flex flex-col gap-2">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="flex min-w-0 items-center gap-2 font-semibold"><FileText className="size-4 shrink-0 text-print" /><span className="truncate">{j.fileName}</span></p>
+                      <p className="flex min-w-0 items-center gap-2 font-semibold">{j.options.passport ? <Camera className="size-4 shrink-0 text-print" /> : <FileText className="size-4 shrink-0 text-print" />}<span className="truncate">{j.fileName}</span></p>
                       <Badge tone={TONE[j.status]}>{j.status}</Badge>
                     </div>
                     <p className="text-sm text-muted">{describePrint(j.pages, j.options)}</p>
+                    {j.instructions && (
+                      <p className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-sm whitespace-pre-line">
+                        <span className="mr-1 font-semibold">Instructions:</span>{j.instructions}
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                       {j.orderNo && <Link to={`/orders/${j.orderId}`} className="font-semibold text-brand hover:underline">{j.orderNo}</Link>}
                       {j.orderStatus && <StatusBadge status={j.orderStatus} />}
@@ -65,7 +70,7 @@ export default function PrintJobs() {
                     {j.fileId && j.status !== "printed" && !cancelled && (
                       <Button size="sm" variant="outline" loading={downloading === j.id}
                         onClick={async () => { setDownloading(j.id); await downloadFile(j); setDownloading(null); }}>
-                        <Download className="size-3.5" /> PDF
+                        <Download className="size-3.5" /> {j.options.passport ? "Photo" : "PDF"}
                       </Button>
                     )}
                     {next && !cancelled && (

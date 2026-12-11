@@ -48,7 +48,7 @@ function SearchBox({ className }: { className?: string }) {
 export function AppLayout() {
   const user = useAuth(s => s.user)!;
   const { pathname } = useLocation();
-  const showMobileSearch = pathname === "/" || pathname.startsWith("/c/") || pathname.startsWith("/store-99");
+  const showMobileSearch = pathname === "/" || pathname.startsWith("/c/");
   const showCartBar = !NO_CART_BAR.some(p => pathname.startsWith(p));
   const announcement = useSettings().data?.announcement?.trim();
 
@@ -82,9 +82,6 @@ export function AppLayout() {
             <SearchBox className="flex-1" />
             <nav className="flex shrink-0 items-center gap-1">
               <NavLink to="/" end className={desktopLink}><Home className="size-4" /><span className="max-lg:sr-only">Home</span></NavLink>
-              <NavLink to="/store-99" className={desktopLink} aria-label="₹99 Store">
-                <span className="rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-black text-on-accent">₹99</span><span className="max-xl:sr-only">Store</span>
-              </NavLink>
               <NavLink to="/orders" className={desktopLink}><ReceiptText className="size-4" /><span className="max-lg:sr-only">Orders</span></NavLink>
               <NavLink to="/profile" className={desktopLink} aria-label="Profile">
                 <span className="grid size-7 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand-dark">{user.name.charAt(0)}</span>
@@ -103,7 +100,7 @@ export function AppLayout() {
         </div>
       )}
 
-      <main className={cn(CONTAINER, "flex-1 py-5 md:py-8 md:pb-12", showCartBar ? "pb-40" : "pb-24")}>
+      <main className={cn(CONTAINER, "flex-1 py-5 md:py-8 md:pb-12", showCartBar ? "pb-[calc(var(--tabbar-h)+6rem)]" : "pb-[calc(var(--tabbar-h)+1.5rem)]")}>
         <Outlet />
       </main>
 
@@ -114,7 +111,7 @@ export function AppLayout() {
           {tabs.map(({ to, label, icon: Icon, end }) => (
             <li key={to}>
               <NavLink to={to} end={end}
-                className={({ isActive }) => cn("flex flex-col items-center gap-0.5 py-2 text-[11px] transition-colors", isActive ? "font-bold text-brand-dark" : "text-muted")}>
+                className={({ isActive }) => cn("flex h-16 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors", isActive ? "font-bold text-brand-dark" : "text-muted")}>
                 {({ isActive }) => (<>
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", isActive && "bg-brand-soft")}>
                     <Icon className="size-5" strokeWidth={isActive ? 2.4 : 2} aria-hidden />
