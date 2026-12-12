@@ -10,7 +10,12 @@ export interface Department {
   id: string; slug: DeptSlug; name: string; icon: string;
   isOpen: boolean; opensAt: string; closesAt: string; etaMinutes: number;
   deliveryFee: number;
+  /** Set for students when the whole store is switched off, so screens don't say "opens at 9 am". */
+  storeClosed?: boolean;
 }
+
+/** Whole-store switch: open, open but busy (longer delivery times), or closed. */
+export type StoreMode = "open" | "rush" | "closed";
 
 export interface Product {
   id: string; slug: string; name: string; departmentId: string;
@@ -105,6 +110,10 @@ export interface Settings {
   deliveryFee: number; minOrder: number; codLimit: number; announcement: string;
   /** Delivery time promised in the shop header, in minutes. */
   etaMinutes: number;
+  /** Open, rush (extra minutes added to every delivery time) or closed (no new orders). */
+  storeMode: StoreMode;
+  /** Minutes added to delivery times in rush mode. */
+  rushExtraMinutes: number;
   /** Read-only, from the server: false when no online payment gateway is available. */
   onlinePayments?: boolean;
 }
@@ -119,7 +128,7 @@ export interface StorageReport {
   limitBytes: number;
   /** New print uploads are refused above this, so orders and logins keep working. */
   pauseUploadsAtBytes: number;
-  /** Admins see a warning once usage reaches this (about 450 MB on the free plan). */
+  /** Admins see a warning once usage reaches this (400 MB on the free plan). */
   alertAtBytes: number;
   printFiles: {
     count: number;

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Clock } from "lucide-react";
-import type { Department, Product } from "@bit/shared";
+import { opensLabel, type Department, type Product } from "@bit/shared";
 import { Price, QuantityStepper, cn } from "@bit/ui";
 import { useCart, useQty } from "../cart/cartStore";
 import { ProductImage } from "./ProductImage";
@@ -40,7 +40,7 @@ export function ProductCard({ product: p, dept, className }: { product: Product;
         <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1.5 text-[11px] text-muted">
           <span>{p.unit}</span>
           {dept && (closed
-            ? <span className="font-semibold text-danger">Opens {dept.opensAt}</span>
+            ? <span className="font-semibold text-danger">{opensLabel(dept)}</span>
             : <span className="inline-flex items-center gap-0.5"><Clock className="size-3" />{dept.etaMinutes} min</span>)}
           {low && <span className="rounded bg-danger/10 px-1 font-semibold text-danger">Only {p.stock} left</span>}
         </div>

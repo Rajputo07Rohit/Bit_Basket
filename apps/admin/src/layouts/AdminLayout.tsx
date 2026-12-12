@@ -6,6 +6,7 @@ import { Bell, HardDrive, KeyRound, LogOut, Menu, Volume2, VolumeX, Zap } from "
 import { api, USE_MOCK, type Order } from "@bit/shared";
 import { Button, Logo as BrandLogo, Sheet, ThemeToggle, cn } from "@bit/ui";
 import { ChangePasswordDialog } from "../components/ChangePasswordDialog";
+import { StoreSwitch } from "../components/StoreSwitch";
 import { manyDeliveriesAlert, manyOrdersAlert, newDeliveryAlert, newOrderAlert, setSoundOn, useOrderAlerts, useSoundOn } from "../components/alerts";
 import { ROLE_LABEL, useStaffAuth } from "../features/auth/staffStore";
 import { useDeptMap } from "../hooks";
@@ -62,7 +63,7 @@ function SoundToggle({ className }: { className?: string }) {
 }
 
 const MB = 1024 * 1024;
-/** Managers see a warning once the database reaches about 450 MB (checked every 5 minutes). */
+/** Managers see a warning once the database reaches 400 MB (checked every 5 minutes). */
 function StorageAlert() {
   const role = useStaffAuth(s => s.staff?.role);
   const enabled = role === "super_admin" || role === "manager";
@@ -130,6 +131,7 @@ export function AdminLayout() {
               <Zap className="size-3.5 text-warning" /> <span className="max-lg:sr-only">Simulate new order</span>
             </Button>
           )}
+          <StoreSwitch />
           <ThemeToggle compact className="max-sm:hidden" />
           <SoundToggle />
           <NewOrdersBell />

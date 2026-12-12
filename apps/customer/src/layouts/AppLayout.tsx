@@ -1,11 +1,11 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
-import { Home, Search, ReceiptText, User, MapPin, Clock, ShoppingBag, ChevronDown, Megaphone } from "lucide-react";
-import { DEFAULT_ETA_MINUTES, formatPrice } from "@bit/shared";
+import { Home, Search, ReceiptText, User, MapPin, Clock, ShoppingBag, ChevronDown, Megaphone, Flame, Moon } from "lucide-react";
+import { formatPrice } from "@bit/shared";
 import { Logo, LogoMark, cn } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 import { CartBar } from "../features/cart/CartBar";
 import { cartTotals, useCart } from "../features/cart/cartStore";
-import { useSettings } from "../hooks/useSettings";
+import { storeEta, useSettings } from "../hooks/useSettings";
 
 const tabs = [
   { to: "/", label: "Home", icon: Home, end: true },
@@ -52,7 +52,8 @@ export function AppLayout() {
   const showCartBar = !NO_CART_BAR.some(p => pathname.startsWith(p));
   const settings = useSettings().data;
   const announcement = settings?.announcement?.trim();
-  const eta = settings?.etaMinutes ?? DEFAULT_ETA_MINUTES;
+  const eta = storeEta(settings);
+  const mode = settings?.storeMode ?? "open";
 
   const delivery = (
     <Link to="/profile" className="group min-w-0" title="Change delivery address">
@@ -70,7 +71,7 @@ export function AppLayout() {
             <Link to="/" aria-label="BitBasket home"><LogoMark className="size-9" /></Link>
             <div className="min-w-0 flex-1">{delivery}</div>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-on-accent">
-              <Clock className="size-3.5" /> {eta} min
+              <Clock className="size-3.5" /> {mode === "closed" ? "Closed" : `${eta} min`}
             </span>
           </div>
           {showMobileSearch && <SearchBox className="mt-2.5 md:hidden" />}
@@ -94,6 +95,20 @@ export function AppLayout() {
         </div>
       </header>
 
+      {mode === "closed" && (
+        <div role="status" className="border-b border-danger/30 bg-danger/10">
+          <p className={cn(CONTAINER, "flex items-center gap-2 py-2 text-sm font-semibold text-danger")}>
+            <Moon className="size-4 shrink-0" aria-hidden /> We're closed right now. You can browse, but ordering is paused.
+          </p>
+        </div>
+      )}
+      {mode === "rush" && (
+        <div role="status" className="border-b border-warning/30 bg-warning/10">
+          <p className={cn(CONTAINER, "flex items-center gap-2 py-2 text-sm font-medium text-ink")}>
+            <Flame className="size-4 shrink-0 text-warning" aria-hidden /> Lots of orders right now: deliveries may take up to {settings?.rushExtraMinutes ?? 0} min longer.
+          </p>
+        </div>
+      )}
       {announcement && (
         <div role="status" className="border-b border-accent/40 bg-accent/25">
           <p className={cn(CONTAINER, "flex items-center gap-2 py-2 text-sm font-medium text-ink")}>

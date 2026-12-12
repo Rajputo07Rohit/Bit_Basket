@@ -12,7 +12,7 @@ const GROUPS: { key: StorageGroup; label: string; note: string; removable: boole
   { key: "queued", label: "Waiting to print", note: "Needed. Kept until printed.", removable: false },
   { key: "printed", label: "Printed, not yet delivered", note: "Safe to delete unless a reprint is needed.", removable: true },
   { key: "finished", label: "Delivered or cancelled orders", note: "Not needed any more.", removable: true },
-  { key: "unordered", label: "Uploaded but not ordered", note: "Deleted automatically after 2 hours.", removable: true },
+  { key: "unordered", label: "Uploaded but not ordered", note: "Free up space deletes these straight away; otherwise they go by themselves after 2 hours.", removable: true },
 ];
 
 export default function Storage() {
@@ -89,7 +89,7 @@ function StorageView({ report: r }: { report: StorageReport }) {
       {confirm && (
         <ConfirmDialog open onOpenChange={o => !o && setConfirm(false)} danger
           title={`Delete ${r.removable.count} file${r.removable.count === 1 ? "" : "s"}?`}
-          message={<>This deletes PDFs from delivered or cancelled orders, jobs already marked printed, and uploads older than 2 hours that were never ordered. Orders keep their details, but these files can't be downloaded again. Files still waiting to print are kept.</>}
+          message={<>This deletes PDFs from delivered or cancelled orders, jobs already marked printed, and uploads that were never ordered (a student checking out right now may need to upload theirs again). Orders keep their details, but these files can't be downloaded again. Files still waiting to print are kept.</>}
           confirmLabel={`Delete and free ${fmt(r.removable.bytes)}`} loading={clean.isPending} onConfirm={() => clean.mutate()} />
       )}
     </div>

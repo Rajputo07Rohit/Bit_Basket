@@ -198,6 +198,15 @@ describe("placing orders", () => {
     assert.equal(ok.body[0].status, "placed", "COD goes straight to the shop");
   });
 
+  test("no orders while the store is switched off", async () => {
+    await c.settings.updateOne({ _id: "global" }, { $set: { storeMode: "closed" } }, { upsert: true });
+    const before = await c.orders.countDocuments();
+    const r = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(400);
+    assert.match(r.body.error, /closed right now/);
+    assert.equal(await c.orders.countDocuments(), before);
+    await c.settings.updateOne({ _id: "global" }, { $set: { storeMode: "open" } });
+  });
+
   test("without a payment gateway only cash on delivery is accepted", async () => {
     const codOnly = createApp(c, { jwtSecret: "test-secret", payments: "off" });
     const before = await c.orders.countDocuments();
@@ -434,7 +443,7 @@ describe("print file storage", () => {
   });
 
   test("managers see storage and free up files no longer needed", async () => {
-    await upload(aarav, pdf(2)).expect(201); // in a cart right now: kept
+    await upload(aarav, pdf(2)).expect(201); // never ordered: the admin can clear it any time
     const jobId = (await c.printJobs.findOne({}, { sort: { createdAt: -1 } }))!._id;
     await request(app).get("/api/storage").set(auth(printToken)).expect(403); // department staff can't;
 
@@ -442,17 +451,17 @@ describe("print file storage", () => {
     assert.ok(rep.usedBytes > 0);
     assert.equal(rep.printFiles.groups.queued.count, 1);
     assert.equal(rep.printFiles.groups.unordered.count, 1);
-    assert.equal(rep.removable.count, 0);
+    assert.equal(rep.removable.count, 1, "only the unordered upload; the queued job is kept");
 
     await c.printJobs.updateOne({ _id: jobId }, { $set: { status: "printed" } });
     rep = (await request(app).get("/api/storage").set(auth(managerToken)).expect(200)).body;
-    assert.equal(rep.removable.count, 1);
+    assert.equal(rep.removable.count, 2);
 
     const done = (await request(app).post("/api/storage/cleanup").set(auth(managerToken)).expect(200)).body;
-    assert.equal(done.deleted, 1);
+    assert.equal(done.deleted, 2);
     assert.ok(done.freedBytes > 0);
     await request(app).get(`/api/print-jobs/${jobId}/file`).set(auth(managerToken)).expect(410);
-    assert.equal(await c.printFileDocs.countDocuments({}), 1, "the cart upload is still there");
+    assert.equal(await c.printFileDocs.countDocuments({}), 0);
     assert.ok(await c.auditLog.findOne({ action: "storage.cleanup" }));
   });
 });

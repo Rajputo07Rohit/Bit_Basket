@@ -344,6 +344,35 @@ describe("students, staff, settings", () => {
     assert.equal((await request(app).get("/api/settings").expect(200)).body.etaMinutes, 12);
     await request(app).put("/api/settings").set(as("admin")).send({ etaMinutes: 0 }).expect(400);
   });
+
+  test("saving the same delivery fee again brings departments that drifted back in line", async () => {
+    await c.departments.updateOne({ _id: "d1" }, { $set: { deliveryFee: 1000 } });
+    await request(app).put("/api/settings").set(as("admin")).send({ deliveryFee: 1500 }).expect(200);
+    const depts = await request(app).get("/api/departments").expect(200);
+    assert.ok(depts.body.every((d: { deliveryFee: number }) => d.deliveryFee === 1500));
+  });
+
+  test("store switch: closed turns every department off for students, rush adds minutes", async () => {
+    await request(app).put("/api/settings").set(as("manager")).send({ storeMode: "closed" }).expect(403);
+    await request(app).put("/api/settings").set(as("admin")).send({ storeMode: "sleepy" }).expect(400);
+    const saved = await request(app).get("/api/departments").set(as("admin")).expect(200);
+
+    await request(app).put("/api/settings").set(as("admin")).send({ storeMode: "closed" }).expect(200);
+    const closed = await request(app).get("/api/departments").expect(200);
+    assert.ok(closed.body.every((d: { isOpen: boolean; storeClosed?: boolean }) => !d.isOpen && d.storeClosed));
+    // Staff still see the departments as saved.
+    assert.deepEqual((await request(app).get("/api/departments").set(as("admin")).expect(200)).body, saved.body);
+
+    await request(app).put("/api/settings").set(as("admin")).send({ storeMode: "rush", rushExtraMinutes: 20 }).expect(200);
+    const rush = await request(app).get("/api/departments").expect(200);
+    rush.body.forEach((d: { etaMinutes: number; isOpen: boolean }, i: number) => {
+      assert.equal(d.etaMinutes, saved.body[i].etaMinutes + 20);
+      assert.equal(d.isOpen, saved.body[i].isOpen);
+    });
+
+    await request(app).put("/api/settings").set(as("admin")).send({ storeMode: "open" }).expect(200);
+    assert.deepEqual((await request(app).get("/api/departments").expect(200)).body, saved.body);
+  });
 });
 
 describe("reports", () => {

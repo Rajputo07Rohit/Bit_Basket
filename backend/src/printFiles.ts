@@ -18,8 +18,8 @@ export const UNORDERED_TTL_MS = 2 * 60 * 60_000;
 export const MAX_UNORDERED_PER_STUDENT = 6;
 /** Free plan size. Set STORAGE_LIMIT_MB on a bigger plan. */
 export const DEFAULT_STORAGE_LIMIT_MB = 512;
-/** Admins get a warning at this share of the limit: 450 MB on the free 512 MB plan. */
-const ALERT_AT = 450 / 512;
+/** Admins get a warning at this share of the limit: 400 MB on the free 512 MB plan. */
+const ALERT_AT = 400 / 512;
 /**
  * Uploads pause at this share of the limit (about 481 MB of 512), leaving room for orders and
  * logins. It sits above the warning so admins have time to free space first.
@@ -112,12 +112,12 @@ async function classifyFiles(c: Collections) {
 
 /**
  * Files safe to delete: from delivered or cancelled orders, already printed, or uploads
- * that were never ordered and are older than the cart window.
+ * that were never ordered (at any age: the admin decides when to clear them).
  */
-const isRemovable = (f: { group: StorageGroup; uploadDate: Date }, now: number) =>
-  f.group === "finished" || f.group === "printed" || (f.group === "unordered" && f.uploadDate.getTime() < now - UNORDERED_TTL_MS);
+const isRemovable = (f: { group: StorageGroup }) =>
+  f.group === "finished" || f.group === "printed" || f.group === "unordered";
 
-export async function storageReport(c: Collections, limitMb?: number, now = Date.now()): Promise<StorageReport> {
+export async function storageReport(c: Collections, limitMb?: number): Promise<StorageReport> {
   const files = await classifyFiles(c);
   const groups = Object.fromEntries((["unordered", "queued", "printed", "finished"] as const).map(g => [g, { count: 0, bytes: 0 }])) as StorageReport["printFiles"]["groups"];
   const removable = { count: 0, bytes: 0 };
@@ -125,13 +125,13 @@ export async function storageReport(c: Collections, limitMb?: number, now = Date
   for (const f of files) {
     groups[f.group].count++; groups[f.group].bytes += f.length;
     storedBytes += f.length; originalBytes += f.metadata?.size ?? f.length;
-    if (isRemovable(f, now)) { removable.count++; removable.bytes += f.length; }
+    if (isRemovable(f)) { removable.count++; removable.bytes += f.length; }
   }
   return { usedBytes: await usedBytes(c), ...storageLimits(limitMb), printFiles: { count: files.length, storedBytes, originalBytes, groups }, removable };
 }
 
-export async function cleanupPrintFiles(c: Collections, now = Date.now()): Promise<StorageCleanup> {
-  const doomed = (await classifyFiles(c)).filter(f => isRemovable(f, now));
+export async function cleanupPrintFiles(c: Collections): Promise<StorageCleanup> {
+  const doomed = (await classifyFiles(c)).filter(isRemovable);
   const deleted = await deleteFiles(c, doomed.map(f => f._id));
   return { deleted, freedBytes: doomed.reduce((t, f) => t + f.length, 0) };
 }

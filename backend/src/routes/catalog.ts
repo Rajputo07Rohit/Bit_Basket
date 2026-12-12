@@ -4,6 +4,7 @@ import type { Product } from "@bit/shared/types";
 import { isService } from "@bit/shared/constants";
 import { assertDeptAccess, deptScope, requireRole, ROLES } from "../auth";
 import { audit, type Ctx } from "../context";
+import { readSettings, rushMinutes } from "../orders";
 import { newId, out } from "../db";
 import { badRequest, HttpError, notFound, nowIso, parse } from "../http";
 import { signUpload } from "../cloudinary";
@@ -50,8 +51,14 @@ export function catalogRoutes({ c, config }: Ctx) {
   const r = Router();
 
   // ── Departments (read is public: the storefront needs it too)
-  r.get("/departments", async (_req, res) => {
-    res.json((await c.departments.find().sort({ _id: 1 }).toArray()).map(out));
+  // Students see the store switch applied: closed turns every department off, rush adds minutes.
+  // Staff see the departments as saved, so editing one doesn't pick up the store-wide state.
+  r.get("/departments", async (req, res) => {
+    const depts = (await c.departments.find().sort({ _id: 1 }).toArray()).map(out);
+    if (req.staff) return void res.json(depts);
+    const s = await readSettings(c);
+    const extra = rushMinutes(s);
+    res.json(depts.map(d => s.storeMode === "closed" ? { ...d, isOpen: false, storeClosed: true } : { ...d, etaMinutes: d.etaMinutes + extra }));
   });
 
   r.patch("/departments/:id", requireRole(ROLES.MGMT), async (req, res) => {

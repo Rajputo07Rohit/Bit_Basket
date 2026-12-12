@@ -1,5 +1,5 @@
 import type { AuditEntry, Feedback, Settings, StockMovement } from "../types";
-import { COD_LIMIT, DEFAULT_ETA_MINUTES, DELIVERY_FEE, MIN_ORDER } from "../constants";
+import { COD_LIMIT, DEFAULT_ETA_MINUTES, DEFAULT_RUSH_EXTRA_MINUTES, DELIVERY_FEE, MIN_ORDER } from "../constants";
 import { departments } from "./departments";
 import { products } from "./products";
 import { orders } from "./orders";
@@ -12,6 +12,7 @@ const KEY = "bitbasket-mockdb-v1";
 const settings: Settings = {
   deliveryFee: DELIVERY_FEE, minOrder: MIN_ORDER, codLimit: COD_LIMIT,
   announcement: "", etaMinutes: DEFAULT_ETA_MINUTES,
+  storeMode: "open", rushExtraMinutes: DEFAULT_RUSH_EXTRA_MINUTES,
 };
 
 const seed = {

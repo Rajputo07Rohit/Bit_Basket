@@ -15,7 +15,7 @@ import { users } from "@bit/shared/mock/users";
 import { staff } from "@bit/shared/mock/staff";
 import { printJobs } from "@bit/shared/mock/printJobs";
 import { stats } from "@bit/shared/mock/stats";
-import { COD_LIMIT, DEFAULT_ETA_MINUTES, DELIVERY_FEE, MIN_ORDER } from "@bit/shared/constants";
+import { COD_LIMIT, DEFAULT_ETA_MINUTES, DEFAULT_RUSH_EXTRA_MINUTES, DELIVERY_FEE, MIN_ORDER } from "@bit/shared/constants";
 import { collections, ensureIndexes, type Collections } from "./db";
 import { ymd } from "./http";
 import { hashPassword } from "./passwords";
@@ -61,7 +61,7 @@ export async function seed(db: Db, { now = new Date(), adminEmail, adminPassword
   }));
   const maxNo = Math.max(...orders.map(o => Number(o.orderNo.slice(2))));
   await c.counters.insertOne({ _id: "orderNo", seq: maxNo });
-  await c.settings.insertOne({ _id: "global", deliveryFee: DELIVERY_FEE, minOrder: MIN_ORDER, codLimit: COD_LIMIT, announcement: "", etaMinutes: DEFAULT_ETA_MINUTES });
+  await c.settings.insertOne({ _id: "global", deliveryFee: DELIVERY_FEE, minOrder: MIN_ORDER, codLimit: COD_LIMIT, announcement: "", etaMinutes: DEFAULT_ETA_MINUTES, storeMode: "open", rushExtraMinutes: DEFAULT_RUSH_EXTRA_MINUTES });
 }
 
 // Run as a script (not when imported by the tests).

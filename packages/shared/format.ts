@@ -43,3 +43,13 @@ export const isWithinHours = (opensAt: string, closesAt: string, d = new Date())
   const [ch, cm] = closesAt.split(":").map(Number);
   return now >= oh * 60 + om && now < ch * 60 + cm;
 };
+
+/** "09:00" → "9 am", "13:30" → "1:30 pm". */
+export const time12 = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+};
+
+/** What a closed department shows students: its opening time, or "Closed for now" when the whole store is off. */
+export const opensLabel = (d: { opensAt: string; storeClosed?: boolean }) =>
+  d.storeClosed ? "Closed for now" : `Opens ${time12(d.opensAt)}`;

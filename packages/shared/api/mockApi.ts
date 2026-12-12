@@ -263,6 +263,7 @@ export const mockApi = {
   async createOrder(input: CreateOrderInput) {
     await wait(800);
     if (Math.random() < 0.05) throw new Error("Network error, please retry"); // exercise the error UI
+    if (db.settings.storeMode === "closed") throw new Error("BitBasket is closed right now. Please try again later.");
     const orders = buildOrders(input);
     orders.forEach(o => o.items.forEach(i => changeStock(i.productId, -i.qty, "order")));
     // Print lines become jobs in the admin print queue.
@@ -397,7 +398,7 @@ export const mockApi = {
     await wait();
     const before = { ...db.settings };
     // The delivery fee is one setting for the whole shop: saving it updates every department.
-    if (patch.deliveryFee !== undefined && patch.deliveryFee !== before.deliveryFee) db.departments.forEach(d => { d.deliveryFee = patch.deliveryFee!; });
+    if (patch.deliveryFee !== undefined) db.departments.forEach(d => { d.deliveryFee = patch.deliveryFee!; });
     Object.assign(db.settings, patch);
     audit("settings.update", "settings", before, { ...db.settings }); save();
     return out(db.settings);

@@ -4,7 +4,7 @@
  * never from the client.
  */
 import type { CreateOrderInput, Order, OrderStatus, PaymentMode, Settings, StockMovement } from "@bit/shared/types";
-import { CANCELLABLE, DEFAULT_ETA_MINUTES, isService, STATUS_FLOW } from "@bit/shared/constants";
+import { CANCELLABLE, DEFAULT_ETA_MINUTES, DEFAULT_RUSH_EXTRA_MINUTES, isService, STATUS_FLOW } from "@bit/shared/constants";
 import { isValidSlot, slotRange } from "@bit/shared/schedule";
 import { computePrintPrice, describePrint, MAX_PRINT_COPIES, MAX_PRINT_INSTRUCTIONS, MAX_PRINT_PAGES, PRINT_BINDINGS, PRINT_DEPT_ID } from "@bit/shared/print";
 import { ObjectId } from "mongodb";
@@ -16,13 +16,19 @@ import { PAYMENT_WINDOW_MS, sendRefund, syncPayment } from "./payments";
 export { PAYMENT_WINDOW_MS };
 
 
-export const DEFAULT_SETTINGS: Settings = { deliveryFee: 1000, minOrder: 0, codLimit: 50000, announcement: "", etaMinutes: DEFAULT_ETA_MINUTES };
+export const DEFAULT_SETTINGS: Settings = {
+  deliveryFee: 1000, minOrder: 0, codLimit: 50000, announcement: "", etaMinutes: DEFAULT_ETA_MINUTES,
+  storeMode: "open", rushExtraMinutes: DEFAULT_RUSH_EXTRA_MINUTES,
+};
 export async function readSettings(c: Collections): Promise<Settings> {
   const s = await c.settings.findOne({ _id: "global" });
   if (!s) return DEFAULT_SETTINGS;
   const { _id, ...rest } = s;
   return { ...DEFAULT_SETTINGS, ...rest };
 }
+
+/** Extra delivery minutes right now: the rush-mode add-on, or 0. */
+export const rushMinutes = (s: Settings) => (s.storeMode === "rush" ? s.rushExtraMinutes : 0);
 
 /** Atomic stock change that never goes below zero. Services (stock 9999) are left alone. */
 export async function changeStock(c: Collections, productId: string, change: number, reason: StockMovement["reason"], by: string) {
@@ -84,7 +90,8 @@ export async function applyStatus(c: Collections, o: Order, to: OrderStatus, by:
 async function defaultEta(c: Collections, o: Order) {
   if (o.scheduledFor) return new Date(new Date(o.scheduledFor).getTime() + 30 * 60_000).toISOString();
   const dept = await c.departments.findOne({ _id: o.departmentId });
-  const mins = dept?.etaMinutes ?? (await readSettings(c)).etaMinutes;
+  const settings = await readSettings(c);
+  const mins = (dept?.etaMinutes ?? settings.etaMinutes) + rushMinutes(settings);
   return new Date(Date.now() + mins * 60_000).toISOString();
 }
 
@@ -137,6 +144,7 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
   if (input.scheduledFor && !isValidSlot(input.scheduledFor)) throw badRequest("That delivery slot is no longer available, please pick another");
 
   const settings = await readSettings(c);
+  if (settings.storeMode === "closed") throw badRequest("BitBasket is closed right now. Please try again later.");
   const depts = new Map((await c.departments.find().toArray()).map(d => [d._id, d]));
   const productIds = input.lines.filter(l => !l.print).map(l => l.productId);
   const products = new Map((await c.products.find({ _id: { $in: productIds } }).toArray()).map(p => [p._id, p]));

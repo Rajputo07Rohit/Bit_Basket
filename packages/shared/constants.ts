@@ -5,6 +5,8 @@ export const MIN_ORDER = 0;
 export const COD_LIMIT = 50000; // paise
 /** Delivery time shown in the shop header until an admin changes it (minutes). */
 export const DEFAULT_ETA_MINUTES = 10;
+/** Minutes added to delivery times when the store is in rush mode. */
+export const DEFAULT_RUSH_EXTRA_MINUTES = 15;
 export const DEMO_OTP = "123456";
 /** Demo build only: the sample student's mobile number. */
 export const DEMO_PHONE = "9876543210";

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { Clock, FileUp, PackageSearch } from "lucide-react";
-import { DEPT_EMOJI, DEPT_TAGLINE } from "@bit/shared";
+import { DEPT_EMOJI, DEPT_TAGLINE, opensLabel } from "@bit/shared";
 import { Button, EmptyState, ErrorState, Skeleton, cn } from "@bit/ui";
 import { useDeptMap } from "../hooks/useDepartments";
 import { useProducts } from "../hooks/useProducts";
@@ -36,7 +36,7 @@ export default function Category() {
   return (
     <div className="flex flex-col gap-4 md:gap-5">
       <PageHeader title={dept ? <span className="flex items-center gap-2">{DEPT_EMOJI[dept.slug]} {dept.name}</span> : <Skeleton className="h-7 w-40" />}
-        sub={dept && (dept.isOpen ? DEPT_TAGLINE[dept.slug] : `Closed · opens ${dept.opensAt}`)}
+        sub={dept && (dept.isOpen ? DEPT_TAGLINE[dept.slug] : `Closed · ${opensLabel(dept).toLowerCase()}`)}
         right={dept?.isOpen && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-dark"><Clock className="size-3.5" />{dept.etaMinutes} min</span>} />
 
       {dept && !dept.isOpen && <ClosedBanner dept={dept} />}

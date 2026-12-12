@@ -3,7 +3,7 @@ import { api } from "@bit/shared";
 
 export const useDepartments = () =>
   // Delivery fees and open/closed come from here, so admin changes should show up quickly.
-  useQuery({ queryKey: ["departments"], queryFn: () => api.getDepartments(), staleTime: 30_000, refetchInterval: 2 * 60_000 });
+  useQuery({ queryKey: ["departments"], queryFn: () => api.getDepartments(), staleTime: 15_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
 
 /** Departments keyed by id, handy for ETA and open/closed lookups. */
 export const useDeptMap = () => {

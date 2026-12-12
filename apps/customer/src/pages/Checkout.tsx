@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Lock, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { COD_LIMIT, DEFAULT_ETA_MINUTES, MIN_ORDER, USE_MOCK, formatPrice, scheduleLabel, type PaymentMode } from "@bit/shared";
+import { COD_LIMIT, MIN_ORDER, USE_MOCK, formatPrice, scheduleLabel, type PaymentMode } from "@bit/shared";
 import { Button, Card, Skeleton } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 import { useCart } from "../features/cart/cartStore";
@@ -12,7 +12,7 @@ import { AddressCard, type Address } from "../features/checkout/AddressCard";
 import { PaymentOptions } from "../features/checkout/PaymentOptions";
 import { DeliveryTime } from "../features/checkout/DeliveryTime";
 import { useCreateOrder } from "../hooks/useOrders";
-import { useSettings } from "../hooks/useSettings";
+import { storeEta, useSettings } from "../hooks/useSettings";
 import { PageHeader } from "../layouts/PageHeader";
 import { MobileActionBar } from "../layouts/MobileActionBar";
 
@@ -68,7 +68,7 @@ export default function Checkout() {
           </Card>
           <Card>
             <h2 className="mb-3 text-base font-bold">Delivery time</h2>
-            <DeliveryTime value={scheduledFor} onChange={setScheduledFor} etaMinutes={settings?.etaMinutes ?? DEFAULT_ETA_MINUTES} />
+            <DeliveryTime value={scheduledFor} onChange={setScheduledFor} etaMinutes={storeEta(settings)} />
           </Card>
           <Card>
             <h2 className="mb-3 text-base font-bold">Pay with</h2>

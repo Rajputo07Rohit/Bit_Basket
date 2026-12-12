@@ -30,6 +30,8 @@ const settingsBody = z.object({
   codLimit: z.number().int().min(0).max(10_000_000),
   announcement: z.string().trim().max(300),
   etaMinutes: z.number().int().min(1).max(240),
+  storeMode: z.enum(["open", "rush", "closed"]),
+  rushExtraMinutes: z.number().int().min(0).max(240),
 }).partial().strict();
 
 const DEPT_SLUGS: DeptSlug[] = ["print", "stationery", "hostel", "food"];
@@ -132,9 +134,10 @@ export function adminRoutes({ c, config }: Ctx) {
     const before = await readSettings();
     const after = { ...before, ...patch };
     await c.settings.updateOne({ _id: SETTINGS_ID }, { $set: after }, { upsert: true });
-    // One delivery fee for the whole shop: a new value is what every department charges from now on
-    // (a department can still be changed on its own afterwards).
-    if (patch.deliveryFee !== undefined && patch.deliveryFee !== before.deliveryFee) {
+    // One delivery fee for the whole shop: saving it sets what every department charges from now on
+    // (a department can still be changed on its own afterwards). Applied even when the value is
+    // unchanged, so saving again fixes departments that drifted from it.
+    if (patch.deliveryFee !== undefined) {
       await c.departments.updateMany({}, { $set: { deliveryFee: patch.deliveryFee } });
     }
     await audit(c, req.staff, "settings.update", "settings", before, after);

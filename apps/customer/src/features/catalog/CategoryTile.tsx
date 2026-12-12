@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Clock } from "lucide-react";
-import { DEPT_EMOJI, DEPT_TAGLINE, type Department, type DeptSlug } from "@bit/shared";
+import { DEPT_EMOJI, DEPT_TAGLINE, opensLabel, type Department, type DeptSlug } from "@bit/shared";
 import { cn } from "@bit/ui";
 
 const tone: Record<DeptSlug, string> = {
@@ -19,7 +19,7 @@ export function CategoryTile({ dept }: { dept: Department }) {
         <span className={cn("text-4xl transition-transform group-hover:scale-110 md:text-5xl", !dept.isOpen && "grayscale")}>{DEPT_EMOJI[dept.slug]}</span>
         {dept.isOpen
           ? <span className="inline-flex items-center gap-1 rounded-full bg-card/90 px-2 py-0.5 text-[11px] font-semibold text-ink shadow-sm"><Clock className="size-3 text-brand" />{dept.etaMinutes} min</span>
-          : <span className="rounded-full bg-card/90 px-2 py-0.5 text-[11px] font-semibold text-danger shadow-sm">Opens {dept.opensAt}</span>}
+          : <span className="rounded-full bg-card/90 px-2 py-0.5 text-[11px] font-semibold text-danger shadow-sm">{opensLabel(dept)}</span>}
       </div>
       <div>
         <p className="font-display text-[15px] leading-tight font-bold md:text-base">{dept.name}</p>

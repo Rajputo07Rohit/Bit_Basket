@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Camera, Clock, FileText, Trash2 } from "lucide-react";
-import { DEPT_EMOJI, formatPrice, productEmoji, type Department, type Product } from "@bit/shared";
+import { DEPT_EMOJI, formatPrice, opensLabel, productEmoji, type Department, type Product } from "@bit/shared";
 import { QuantityStepper, cn } from "@bit/ui";
 import { useCart, type Line } from "./cartStore";
 
@@ -8,7 +8,7 @@ export interface LineIssue { message: string; blocking: boolean }
 
 /** Problems with a line against live product data (stock, availability). */
 export function lineIssue(line: Line, product: Product | undefined, dept: Department | undefined): LineIssue | null {
-  if (dept && !dept.isOpen) return { message: `${dept.name} is closed · opens ${dept.opensAt}`, blocking: true };
+  if (dept && !dept.isOpen) return { message: `${dept.name} is closed · ${opensLabel(dept).toLowerCase()}`, blocking: true };
   if (line.print) return null;
   if (!product || !product.isActive) return { message: "No longer available", blocking: true };
   if (product.stock <= 0) return { message: "Sold out", blocking: true };
@@ -30,7 +30,7 @@ export function CartGroup({ dept, lines, products }: { dept?: Department; lines:
           <p className="font-display font-bold">{dept?.name ?? "Items"}</p>
           {dept && (dept.isOpen
             ? <p className="flex items-center gap-1 text-xs text-brand-dark"><Clock className="size-3" /> Delivery in {dept.etaMinutes} min</p>
-            : <p className="text-xs font-semibold text-danger">Closed · opens {dept.opensAt}</p>)}
+            : <p className="text-xs font-semibold text-danger">Closed · {opensLabel(dept).toLowerCase()}</p>)}
         </div>
         <span className="font-display text-sm font-bold tabular-nums">{formatPrice(groupTotal)}</span>
       </header>

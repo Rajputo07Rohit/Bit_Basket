@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { Clock, PackageX, ShieldCheck, ShoppingBag, Truck, RotateCcw } from "lucide-react";
-import { DEPT_EMOJI, formatPrice } from "@bit/shared";
+import { DEPT_EMOJI, formatPrice, opensLabel, time12 } from "@bit/shared";
 import { Badge, Button, EmptyState, ErrorState, Price, QuantityStepper, Skeleton, SkeletonCard, buttonClass, cn } from "@bit/ui";
 import { useProduct, useProducts } from "../hooks/useProducts";
 import { useDeptMap } from "../hooks/useDepartments";
@@ -54,7 +54,7 @@ export default function ProductDetail() {
     ? <Button disabled className="w-full md:w-48">Out of stock</Button>
     : qty > 0
       ? <QuantityStepper size="md" qty={qty} max={p.stock} disabled={closed} onAdd={addLine} onDec={() => dec(p.id)} className="w-full md:w-40" />
-      : <Button onClick={addLine} disabled={closed} className="w-full md:w-48">{closed ? `Opens at ${dept?.opensAt}` : "Add to cart"}</Button>;
+      : <Button onClick={addLine} disabled={closed} className="w-full md:w-48">{closed ? (dept ? opensLabel(dept) : "Closed") : "Add to cart"}</Button>;
 
   return (
     <div className="flex flex-col gap-8 pb-16 md:pb-0">
@@ -84,7 +84,7 @@ export default function ProductDetail() {
 
             <ul className="mt-2 grid gap-2 rounded-card border border-line/70 bg-card p-4 text-sm shadow-card">
               <li className="flex items-center gap-3"><Truck className="size-4 shrink-0 text-brand" /><span>Delivered to your room{dept && <> in about <b>{dept.etaMinutes} min</b></>}</span></li>
-              <li className="flex items-center gap-3"><Clock className="size-4 text-brand" /> {dept ? `${dept.name} open ${dept.opensAt}–${dept.closesAt}` : "—"}</li>
+              <li className="flex items-center gap-3"><Clock className="size-4 text-brand" /> {dept ? `${dept.name} open ${time12(dept.opensAt)}–${time12(dept.closesAt)}` : "—"}</li>
               <li className="flex items-center gap-3"><RotateCcw className="size-4 text-brand" /> Cancel free before it's prepared</li>
               <li className="flex items-center gap-3"><ShieldCheck className="size-4 text-brand" /> Pay by UPI, card or cash</li>
             </ul>
