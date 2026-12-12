@@ -42,6 +42,8 @@ function SettingsForm({ settings }: { settings: SettingsT }) {
   // The fee is sent (and so copied to every department) when it was changed here, or when a
   // department charges something else, so saving always brings students' fee in line.
   const feeOutOfSync = (fee: number) => !depts || depts.some(d => d.deliveryFee !== fee);
+  // Some department charges a different fee than the one saved here: allow saving to fix it.
+  const drifted = !!depts && depts.some(d => d.deliveryFee !== settings.deliveryFee);
   const m = useAction((v: Form) => api.saveSettings({
     ...(dirtyFields.deliveryFee || feeOutOfSync(toPaise(v.deliveryFee)) ? { deliveryFee: toPaise(v.deliveryFee) } : {}),
     minOrder: toPaise(v.minOrder), codLimit: toPaise(v.codLimit), announcement: v.announcement,
@@ -53,7 +55,7 @@ function SettingsForm({ settings }: { settings: SettingsT }) {
   return (
     <form onSubmit={handleSubmit(v => m.mutate(v))} noValidate>
       <Card className="grid max-w-2xl gap-4 sm:grid-cols-3">
-        <Input label="Delivery fee (₹)" type="number" step="0.01" min={0} hint="Saving a new fee applies it to every department" error={errors.deliveryFee?.message} {...register("deliveryFee")} />
+        <Input label="Delivery fee (₹)" type="number" step="0.01" min={0} hint={drifted ? "Some departments charge a different fee. Save to apply this one to all." : "Saving a new fee applies it to every department"} error={errors.deliveryFee?.message} {...register("deliveryFee")} />
         <Input label="Delivery time (minutes)" type="number" min={1} max={240} hint="Shown at the top of the shop, e.g. 10 min" error={errors.etaMinutes?.message} {...register("etaMinutes")} />
         <Input label="Minimum order (₹)" type="number" step="0.01" min={0} hint="0 = no minimum" error={errors.minOrder?.message} {...register("minOrder")} />
         <Input label="Cash on delivery limit (₹)" type="number" step="0.01" min={0} hint="Bigger orders must pay online" error={errors.codLimit?.message} {...register("codLimit")} />
@@ -63,7 +65,7 @@ function SettingsForm({ settings }: { settings: SettingsT }) {
         </div>
         <div className="flex justify-end gap-2 sm:col-span-3">
           <Button variant="outline" disabled={!isDirty} onClick={() => reset()}>Discard</Button>
-          <Button type="submit" disabled={!isDirty} loading={m.isPending}>Save settings</Button>
+          <Button type="submit" disabled={!isDirty && !drifted} loading={m.isPending}>Save settings</Button>
         </div>
       </Card>
     </form>
