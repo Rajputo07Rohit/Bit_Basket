@@ -7,7 +7,7 @@ import { Badge, Card, EmptyState, type BadgeTone } from "@bit/ui";
 import { PageHeader, QueryView, SearchBox, SelectSm, StatCard, Table, Td, Th } from "../components/common";
 
 const STATUS_TONE: Record<PaymentStatus, BadgeTone> = { paid: "brand", pending: "muted", failed: "danger", refunded: "info" };
-const MODE_LABEL: Record<PaymentMode, string> = { upi: "UPI", card: "Card", cod: "Cash" };
+const MODE_LABEL: Record<PaymentMode, string> = { upi: "UPI / Online", card: "Card (old orders)", cod: "Cash" };
 
 export default function Payments() {
   const [q, setQ] = useState("");
@@ -32,7 +32,7 @@ export default function Payments() {
       <div className="mb-4 flex flex-wrap gap-2">
         <SearchBox value={q} onChange={setQ} placeholder="Search order number" />
         <SelectSm value={mode} onChange={e => setMode(e.target.value as PaymentMode | "")} aria-label="Method">
-          <option value="">Any method</option><option value="upi">UPI</option><option value="card">Card</option><option value="cod">Cash</option>
+          <option value="">Any method</option><option value="upi">UPI / Online</option><option value="cod">Cash</option><option value="card">Card (old orders)</option>
         </SelectSm>
         <SelectSm value={status} onChange={e => setStatus(e.target.value as PaymentStatus | "")} aria-label="Payment status">
           <option value="">Any status</option><option value="paid">Paid</option><option value="pending">Pending</option><option value="refunded">Refunded</option><option value="failed">Failed</option>

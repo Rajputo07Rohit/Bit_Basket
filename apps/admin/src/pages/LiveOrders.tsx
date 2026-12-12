@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardList, Clock, RefreshCw } from "lucide-react";
+import { CalendarClock, ClipboardList, Clock, RefreshCw } from "lucide-react";
 import {
-  ACTIVE_STATUSES, api, formatDateTime, formatPrice, minutesSince, ORDER_STATUS, timeAgo, type Order, type OrderStatus,
+  ACTIVE_STATUSES, api, formatDateTime, formatPrice, formatTime, minutesSince, ORDER_STATUS, PAYMENT_LABEL, scheduleLabel, timeAgo, type Order, type OrderStatus,
 } from "@bit/shared";
 import { Badge, Button, Card, EmptyState, StatusBadge, cn } from "@bit/ui";
 import { DeptBadge, PageHeader, QueryView, SearchBox, Segmented, SelectSm, Table, Td, Th } from "../components/common";
@@ -90,7 +90,7 @@ export default function LiveOrders() {
                   <Td><DeptBadge dept={depts.get(o.departmentId)} /></Td>
                   <Td>{o.customer?.name || "—"}</Td>
                   <Td><StatusBadge status={o.status} /></Td>
-                  <Td className="text-xs text-muted uppercase">{o.paymentMode} · {o.paymentStatus}</Td>
+                  <Td className="text-xs text-muted">{PAYMENT_LABEL[o.paymentMode]} · {o.paymentStatus}</Td>
                   <Td className="text-right font-semibold tabular-nums">{formatPrice(o.total)}</Td>
                 </tr>
               ))}
@@ -104,7 +104,10 @@ export default function LiveOrders() {
 
 function OrderCard({ order: o, dept }: { order: Order; dept?: Parameters<typeof DeptBadge>[0]["dept"] }) {
   const waited = minutesSince(o.statusHistory.at(-1)?.at ?? o.createdAt);
-  const late = ["placed", "accepted", "preparing"].includes(o.status) && waited >= LATE_AFTER;
+  // A scheduled order isn't late while its slot is still more than 30 minutes away.
+  const dueSoon = !o.scheduledFor || new Date(o.scheduledFor).getTime() - Date.now() < 30 * 60_000;
+  const overdue = !!o.etaAt && new Date(o.etaAt).getTime() < Date.now();
+  const late = (["placed", "accepted", "preparing"].includes(o.status) && waited >= LATE_AFTER && dueSoon) || overdue;
   return (
     <div className={cn("relative rounded-xl border bg-card p-3 shadow-card transition hover:border-brand/40", late ? "border-danger/50" : "border-line/70")}>
       <div className="flex items-center justify-between gap-2">
@@ -115,9 +118,11 @@ function OrderCard({ order: o, dept }: { order: Order; dept?: Parameters<typeof 
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         <DeptBadge dept={dept} />
         {o.paymentMode === "cod" && <Badge tone="warning">COD</Badge>}
+        {o.scheduledFor && <Badge tone="info"><CalendarClock className="size-3" /> {scheduleLabel(o.scheduledFor)}</Badge>}
       </div>
       <p className="mt-2 line-clamp-2 text-xs text-muted">{o.items.map(i => `${i.qty}× ${i.name}`).join(", ")}</p>
-      <p className="mt-1 text-xs text-muted">{o.address.hostel}, room {o.address.room}{o.slot && ` · slot ${o.slot}`}</p>
+      <p className="mt-1 text-xs text-muted">{o.address.hostel}, room {o.address.room}{!o.scheduledFor && o.slot && ` · slot ${o.slot}`}</p>
+      {o.etaAt && <p className={cn("mt-0.5 text-xs", overdue ? "font-semibold text-danger" : "text-muted")}>Due by {formatTime(o.etaAt)}</p>}
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
         <span className={cn("flex items-center gap-1 text-xs whitespace-nowrap", late ? "font-semibold text-danger" : "text-muted")}>
           <Clock className="size-3" /> {timeAgo(o.statusHistory.at(-1)?.at ?? o.createdAt)}

@@ -4,7 +4,8 @@
  * never from the client.
  */
 import type { CreateOrderInput, Order, OrderStatus, PaymentMode, Settings, StockMovement } from "@bit/shared/types";
-import { CANCELLABLE, isService, STATUS_FLOW } from "@bit/shared/constants";
+import { CANCELLABLE, DEFAULT_ETA_MINUTES, isService, STATUS_FLOW } from "@bit/shared/constants";
+import { isValidSlot, slotRange } from "@bit/shared/schedule";
 import { computePrintPrice, describePrint, MAX_PRINT_COPIES, MAX_PRINT_INSTRUCTIONS, MAX_PRINT_PAGES, PRINT_BINDINGS, PRINT_DEPT_ID } from "@bit/shared/print";
 import { ObjectId } from "mongodb";
 import { newId, out, type Collections } from "./db";
@@ -15,7 +16,7 @@ import { PAYMENT_WINDOW_MS, sendRefund, syncPayment } from "./payments";
 export { PAYMENT_WINDOW_MS };
 
 
-const DEFAULT_SETTINGS: Settings = { deliveryFee: 1000, minOrder: 0, codLimit: 50000, announcement: "" };
+export const DEFAULT_SETTINGS: Settings = { deliveryFee: 1000, minOrder: 0, codLimit: 50000, announcement: "", etaMinutes: DEFAULT_ETA_MINUTES };
 export async function readSettings(c: Collections): Promise<Settings> {
   const s = await c.settings.findOne({ _id: "global" });
   if (!s) return DEFAULT_SETTINGS;
@@ -63,6 +64,7 @@ export async function applyStatus(c: Collections, o: Order, to: OrderStatus, by:
     if (o.gatewayOrderId) set.refund = "pending"; // real money, sent back through Cashfree below
   }
   if (to === "delivered" && o.paymentMode === "cod") set.paymentStatus = "paid";
+  if (to === "accepted" && !o.etaAt) set.etaAt = await defaultEta(c, o);
   const after = await c.orders.findOneAndUpdate(
     { _id: o.id, status: o.status }, // guards against two people changing it at once
     { $set: set, $push: { statusHistory: { status: to, at: nowIso() } } },
@@ -73,6 +75,25 @@ export async function applyStatus(c: Collections, o: Order, to: OrderStatus, by:
   if (to === "cancelled") for (const i of o.items) await changeStock(c, i.productId, i.qty, "correction", by);
   if (to === "cancelled" || to === "delivered") await deletePrintFiles(c, o.id);
   return out(after) as Order;
+}
+
+/**
+ * Expected delivery when an order is accepted: the end of its slot when scheduled, otherwise
+ * now plus the department's delivery time. Staff can change it on the order page.
+ */
+async function defaultEta(c: Collections, o: Order) {
+  if (o.scheduledFor) return new Date(new Date(o.scheduledFor).getTime() + 30 * 60_000).toISOString();
+  const dept = await c.departments.findOne({ _id: o.departmentId });
+  const mins = dept?.etaMinutes ?? (await readSettings(c)).etaMinutes;
+  return new Date(Date.now() + mins * 60_000).toISOString();
+}
+
+/** Staff set when an open order will reach the student: `minutes` from now. */
+export async function setEta(c: Collections, o: Order, minutes: number) {
+  if (["delivered", "cancelled", "payment_pending"].includes(o.status)) throw badRequest("This order can't get a delivery time now");
+  const etaAt = new Date(Date.now() + minutes * 60_000).toISOString();
+  const after = await c.orders.findOneAndUpdate({ _id: o.id }, { $set: { etaAt } }, { returnDocument: "after" });
+  return out(after!) as Order;
 }
 
 /** Students may cancel their own order until it starts preparing. */
@@ -111,7 +132,9 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
   if (!user) throw new HttpError(401, "Please log in again");
   if (!user.name || !user.phone) throw badRequest("Please complete your profile first");
   if (!input.lines.length) throw badRequest("Your cart is empty");
+  if (input.paymentMode === "card") throw badRequest("Pay by UPI / online or cash on delivery");
   if (input.paymentMode === "cod" && user.codBlocked) throw badRequest("Cash on delivery is not available on your account");
+  if (input.scheduledFor && !isValidSlot(input.scheduledFor)) throw badRequest("That delivery slot is no longer available, please pick another");
 
   const settings = await readSettings(c);
   const depts = new Map((await c.departments.find().toArray()).map(d => [d._id, d]));
@@ -198,6 +221,7 @@ export async function placeOrders(c: Collections, userId: string, input: Omit<Cr
         paymentMode: input.paymentMode as PaymentMode, paymentStatus: "pending",
         status, statusHistory: [{ status, at: now }],
         address: { hostel: input.address.hostel, room: input.address.room }, createdAt: now,
+        ...(input.scheduledFor && { scheduledFor: new Date(input.scheduledFor).toISOString(), slot: slotRange(input.scheduledFor) }),
       };
     });
     await c.orders.insertMany(orders.map(({ id, ...o }) => ({ _id: id, ...o })));

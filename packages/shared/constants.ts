@@ -1,8 +1,10 @@
-import type { OrderStatus } from "./types";
+import type { OrderStatus, PaymentMode } from "./types";
 
 export const DELIVERY_FEE = 1000; // paise
 export const MIN_ORDER = 0;
 export const COD_LIMIT = 50000; // paise
+/** Delivery time shown in the shop header until an admin changes it (minutes). */
+export const DEFAULT_ETA_MINUTES = 10;
 export const DEMO_OTP = "123456";
 /** Demo build only: the sample student's mobile number. */
 export const DEMO_PHONE = "9876543210";
@@ -14,6 +16,9 @@ export const HOSTELS = [
   "Hostel 7", "Hostel 8", "Hostel 9", "Hostel 10", "Hostel 11", "Hostel 12",
   "Girls Hostel 1", "Girls Hostel 2", "Girls Hostel 3",
 ] as const;
+
+/** How each payment mode is shown. "card" only exists on old orders. */
+export const PAYMENT_LABEL: Record<PaymentMode, string> = { upi: "UPI / Online", card: "Card", cod: "Cash on delivery" };
 
 /** Delivery slots, 30 min each, as "HH:MM–HH:MM" (24h). */
 export const SLOTS: string[] = (() => {

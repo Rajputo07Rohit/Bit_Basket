@@ -2,6 +2,7 @@ export type DeptSlug = "print" | "stationery" | "hostel" | "food";
 export type OrderStatus =
   | "payment_pending" | "placed" | "accepted" | "preparing"
   | "ready" | "out_for_delivery" | "delivered" | "cancelled";
+/** "card" only appears on old orders; checkout offers UPI / online (Cashfree) and cash on delivery. */
 export type PaymentMode = "upi" | "card" | "cod";
 export type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
 
@@ -26,8 +27,14 @@ export interface Order {
   paymentStatus: PaymentStatus; status: OrderStatus;
   statusHistory: { status: OrderStatus; at: string }[];
   address: { hostel: string; room: string };
-  /** Only on older orders; checkout no longer asks for a delivery slot. */
+  /** Scheduled delivery: the slot as "HH:MM–HH:MM" (IST). Older orders may have only this. */
   slot?: string;
+  /** Scheduled delivery: start of the chosen slot (ISO). Absent = deliver as soon as possible. */
+  scheduledFor?: string;
+  /** When the shop expects to deliver it (ISO). Set on accept and changeable by staff. */
+  etaAt?: string;
+  /** The student's rating after delivery. */
+  feedback?: { rating: number; comment?: string; at: string };
   createdAt: string;
   assignedTo?: string;
   /** The Cashfree order that pays for this one. */
@@ -94,7 +101,10 @@ export interface AuditEntry {
 }
 
 export interface Settings {
+  /** Saving a new value applies it to every department. */
   deliveryFee: number; minOrder: number; codLimit: number; announcement: string;
+  /** Delivery time promised in the shop header, in minutes. */
+  etaMinutes: number;
   /** Read-only, from the server: false when no online payment gateway is available. */
   onlinePayments?: boolean;
 }
@@ -109,6 +119,8 @@ export interface StorageReport {
   limitBytes: number;
   /** New print uploads are refused above this, so orders and logins keep working. */
   pauseUploadsAtBytes: number;
+  /** Admins see a warning once usage reaches this (about 450 MB on the free plan). */
+  alertAtBytes: number;
   printFiles: {
     count: number;
     /** Space taken in the database (after compression). */
@@ -161,4 +173,19 @@ export interface CreateOrderInput {
   lines: CartLine[];
   address: { hostel: string; room: string };
   paymentMode: PaymentMode;
+  /** Start of a delivery slot from deliverySlots(); leave out to deliver now. */
+  scheduledFor?: string;
 }
+
+/** A student's feedback: about one delivered order, or about the shop in general. */
+export interface Feedback {
+  id: string; at: string; userId: string;
+  orderId?: string; orderNo?: string;
+  /** 1–5 stars; required for order feedback. */
+  rating?: number;
+  message: string;
+  /** Filled in for staff. */
+  customer?: { name: string; phone: string };
+}
+
+export interface FeedbackInput { orderId?: string; rating?: number; message: string }

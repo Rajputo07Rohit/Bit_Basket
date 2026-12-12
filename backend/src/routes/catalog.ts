@@ -110,11 +110,21 @@ export function catalogRoutes({ c, config }: Ctx) {
     res.status(201).json({ id: _id, ...input } satisfies Product);
   });
 
-  /** "Delete" archives the product (keeps it for old orders). */
+  /**
+   * "Delete" archives the product. With ?permanent=true (managers and super admins) it's removed
+   * for good, with its stock history. Old orders keep their own copy of the name and price.
+   */
   r.delete("/products/:id", requireRole(ROLES.OPS), async (req, res) => {
     const p = await c.products.findOne({ _id: req.params.id });
     if (!p) throw notFound("Product");
     assertDeptAccess(req.staff!, p.departmentId);
+    if (req.query.permanent === "true") {
+      if (!(ROLES.MGMT as readonly string[]).includes(req.staff!.role)) throw new HttpError(403, "Only managers can delete products permanently. Archive it instead.");
+      await c.products.deleteOne({ _id: p._id });
+      await c.stockMovements.deleteMany({ productId: p._id });
+      await audit(c, req.staff, "product.purge", p.name, out(p), undefined);
+      return res.status(204).end();
+    }
     await c.products.updateOne({ _id: p._id }, { $set: { isActive: false } });
     await audit(c, req.staff, "product.delete", p.name, { isActive: p.isActive }, { isActive: false });
     res.status(204).end();

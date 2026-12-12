@@ -1,6 +1,6 @@
 import { GridFSBucket, MongoClient, ObjectId, type Db } from "mongodb";
 import type {
-  AuditEntry, DayStat, Department, Order, PrintJob, Product, Settings, Staff, StockMovement, User,
+  AuditEntry, DayStat, Department, Feedback, Order, PrintJob, Product, Settings, Staff, StockMovement, User,
 } from "@bit/shared/types";
 
 /** Documents use the app's string ids as `_id`, so API ids and Mongo ids are the same value. */
@@ -42,6 +42,7 @@ export function collections(db: Db) {
     otps: db.collection<OtpDoc>("otps"),
     otpLimits: db.collection<OtpLimitDoc>("otpLimits"),
     counters: db.collection<{ _id: string; seq: number }>("counters"),
+    feedback: db.collection<Doc<Omit<Feedback, "customer">>>("feedback"),
     printFiles: new GridFSBucket(db, { bucketName: "printFiles" }),
     /** Database size figures (dataSize, indexSize…) for the storage guard. */
     dbStats: () => db.stats(),
@@ -76,6 +77,9 @@ export async function ensureIndexes(c: Collections) {
     c.orders.createIndex({ userId: 1, createdAt: -1 }),
     c.printJobs.createIndex({ orderId: 1 }),
     c.printFileDocs.createIndex({ "metadata.userId": 1, uploadDate: -1 }),
+    c.feedback.createIndex({ at: -1 }),
+    // One rating per order.
+    c.feedback.createIndex({ orderId: 1 }, { unique: true, partialFilterExpression: { orderId: { $type: "string" } } }),
   ]);
 }
 

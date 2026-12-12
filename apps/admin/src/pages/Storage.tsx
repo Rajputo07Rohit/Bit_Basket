@@ -34,7 +34,9 @@ function StorageView({ report: r }: { report: StorageReport }) {
   });
   const pct = Math.min(100, (r.usedBytes / r.limitBytes) * 100);
   const pausePct = (r.pauseUploadsAtBytes / r.limitBytes) * 100;
+  const alertPct = (r.alertAtBytes / r.limitBytes) * 100;
   const paused = r.usedBytes >= r.pauseUploadsAtBytes;
+  const warn = r.usedBytes >= r.alertAtBytes;
   const saved = r.printFiles.originalBytes - r.printFiles.storedBytes;
 
   return (
@@ -42,16 +44,17 @@ function StorageView({ report: r }: { report: StorageReport }) {
       <Card className="grid gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="font-display text-2xl font-bold tabular-nums">{fmt(r.usedBytes)} <span className="text-base font-medium text-muted">of {fmt(r.limitBytes)}</span></p>
-          <p className={cn("text-sm font-medium", paused ? "text-danger" : pct > 60 ? "text-warning" : "text-muted")}>
-            {paused ? "Print uploads are paused" : `${pct.toFixed(0)}% used`}
+          <p className={cn("text-sm font-medium", paused ? "text-danger" : warn || pct > 60 ? "text-warning" : "text-muted")}>
+            {paused ? "Print uploads are paused" : warn ? `Almost full · ${pct.toFixed(0)}% used` : `${pct.toFixed(0)}% used`}
           </p>
         </div>
         <div className="relative h-3 overflow-hidden rounded-full bg-surface" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Database space used">
-          <div className={cn("h-full rounded-full", paused ? "bg-danger" : "bg-brand")} style={{ width: `${pct}%` }} />
+          <div className={cn("h-full rounded-full", paused ? "bg-danger" : warn ? "bg-warning" : "bg-brand")} style={{ width: `${pct}%` }} />
+          <div className="absolute inset-y-0 w-0.5 bg-warning" style={{ left: `${alertPct}%` }} />
           <div className="absolute inset-y-0 w-0.5 bg-danger/60" style={{ left: `${pausePct}%` }} />
         </div>
         <p className="text-xs text-muted">
-          New print uploads pause at {fmt(r.pauseUploadsAtBytes)} (the red line), so orders and logins keep working.
+          Admins get a warning at {fmt(r.alertAtBytes)} (the amber line). New print uploads pause at {fmt(r.pauseUploadsAtBytes)} (the red line), so orders and logins keep working.
           This total includes orders, products and everything else, not only files.
         </p>
       </Card>

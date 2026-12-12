@@ -1,10 +1,10 @@
-import { Banknote, CreditCard, Smartphone, Check } from "lucide-react";
+import { Banknote, Smartphone, Check } from "lucide-react";
 import type { PaymentMode } from "@bit/shared";
 import { cn } from "@bit/ui";
 
+/** Two ways to pay: online through Cashfree (UPI first; its page also takes cards) or cash. */
 const OPTIONS: { value: PaymentMode; title: string; sub: string; icon: typeof Banknote }[] = [
-  { value: "upi", title: "UPI", sub: "Google Pay, PhonePe, Paytm", icon: Smartphone },
-  { value: "card", title: "Debit / credit card", sub: "Visa, Mastercard, RuPay", icon: CreditCard },
+  { value: "upi", title: "UPI / Online", sub: "Google Pay, PhonePe, Paytm or any UPI app", icon: Smartphone },
   { value: "cod", title: "Cash on delivery", sub: "Pay when it arrives", icon: Banknote },
 ];
 

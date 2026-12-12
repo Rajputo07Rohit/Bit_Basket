@@ -13,6 +13,7 @@ import { env } from "../src/env";
 import { expireUnpaidOrders, PAYMENT_WINDOW_MS } from "../src/orders";
 import { MAX_UNORDERED_PER_STUDENT, sweepUnorderedFiles, UNORDERED_TTL_MS } from "../src/printFiles";
 import { seed } from "../src/seed";
+import { deliverySlots } from "@bit/shared/schedule";
 
 const OTP = "135790";
 const PW = "test-password-1";
@@ -200,10 +201,8 @@ describe("placing orders", () => {
   test("without a payment gateway only cash on delivery is accepted", async () => {
     const codOnly = createApp(c, { jwtSecret: "test-secret", payments: "off" });
     const before = await c.orders.countDocuments();
-    for (const paymentMode of ["upi", "card"]) {
-      const r = await request(codOnly).post("/api/orders").set(auth(aarav)).send({ lines: [line("p8", "d3", 2)], address: addr, paymentMode }).expect(400);
-      assert.match(r.body.error, /cash on delivery/);
-    }
+    const r = await request(codOnly).post("/api/orders").set(auth(aarav)).send({ lines: [line("p8", "d3", 2)], address: addr, paymentMode: "upi" }).expect(400);
+    assert.match(r.body.error, /cash on delivery/);
     assert.equal(await c.orders.countDocuments(), before);
     assert.equal((await request(codOnly).get("/api/settings").expect(200)).body.onlinePayments, false);
   });
@@ -216,6 +215,75 @@ describe("placing orders", () => {
     assert.ok(await expireUnpaidOrders(c, Date.now() + PAYMENT_WINDOW_MS + 60_000) >= 1);
     assert.equal((await c.orders.findOne({ _id: r.body[0].id }))!.status, "cancelled");
     assert.equal((await c.products.findOne({ _id: "p8" }))!.stock, stock);
+  });
+});
+
+describe("payment options, scheduled delivery, delivery time and feedback", () => {
+  test("only UPI / online and cash on delivery are offered; cards go through the online checkout", async () => {
+    const r = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p8", "d3", 1)], address: addr, paymentMode: "card" }).expect(400);
+    assert.match(r.body.error, /UPI \/ online or cash on delivery/);
+  });
+
+  test("a student can schedule delivery for a slot; past or odd slots are refused", async () => {
+    const slot = deliverySlots()[2];
+    const ok = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod", scheduledFor: slot.start }).expect(201);
+    assert.equal(ok.body[0].scheduledFor, slot.start);
+    assert.equal(ok.body[0].slot, slot.label);
+    for (const bad of [new Date(Date.now() - 3600_000).toISOString(), "2030-01-01T04:10:00.000Z", "tomorrow"]) {
+      const r = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod", scheduledFor: bad }).expect(400);
+      assert.match(r.body.error, /slot/);
+    }
+    // Accepting a scheduled order expects it at the end of its slot.
+    const staff = await staffLogin("admin@bitbasket.in");
+    const a = await request(app).patch(`/api/orders/${ok.body[0].id}/status`).set(auth(staff)).send({ status: "accepted" }).expect(200);
+    assert.equal(a.body.etaAt, new Date(new Date(slot.start).getTime() + 30 * 60_000).toISOString());
+  });
+
+  test("accepting an order sets a delivery time that staff can change; students can't", async () => {
+    const placed = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(201);
+    const id = placed.body[0].id;
+    const staff = await staffLogin("admin@bitbasket.in");
+    const a = await request(app).patch(`/api/orders/${id}/status`).set(auth(staff)).send({ status: "accepted" }).expect(200);
+    const mins = (new Date(a.body.etaAt).getTime() - Date.now()) / 60_000;
+    assert.ok(mins > 0 && mins <= 21, `eta from the department's time, got ${mins}`);
+    const e = await request(app).patch(`/api/orders/${id}/eta`).set(auth(staff)).send({ minutes: 45 }).expect(200);
+    assert.ok(Math.abs((new Date(e.body.etaAt).getTime() - Date.now()) / 60_000 - 45) < 1);
+    await request(app).patch(`/api/orders/${id}/eta`).set(auth(staff)).send({ minutes: 0 }).expect(400);
+    await request(app).patch(`/api/orders/${id}/eta`).set(auth(aarav)).send({ minutes: 5 }).expect(401);
+  });
+
+  test("staff can take a delivery themselves", async () => {
+    const placed = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(201);
+    const id = placed.body[0].id;
+    const staff = await staffLogin("pooja@bitbasket.in"); // department staff, not a rider
+    await request(app).patch(`/api/orders/${id}/status`).set(auth(staff)).send({ status: "ready" }).expect(200);
+    await request(app).post(`/api/orders/${id}/assign`).set(auth(staff)).send({ staffId: "s3" }).expect(400); // someone else who isn't a rider
+    const me = await request(app).post(`/api/orders/${id}/assign`).set(auth(staff)).send({ staffId: "s4" }).expect(200);
+    assert.equal(me.body.assignedTo, "s4");
+    assert.equal(me.body.status, "out_for_delivery");
+  });
+
+  test("students rate a delivered order once and send general feedback; managers read it", async () => {
+    const placed = await request(app).post("/api/orders").set(auth(aarav)).send({ lines: [line("p7", "d3", 1)], address: addr, paymentMode: "cod" }).expect(201);
+    const id = placed.body[0].id;
+    const early = await request(app).post("/api/feedback").set(auth(aarav)).send({ orderId: id, rating: 5 }).expect(400);
+    assert.match(early.body.error, /delivered/);
+    const staff = await staffLogin("admin@bitbasket.in");
+    await request(app).patch(`/api/orders/${id}/status`).set(auth(staff)).send({ status: "delivered" }).expect(200);
+    await request(app).post("/api/feedback").set(auth(aarav)).send({ orderId: id }).expect(400); // stars needed
+    await request(app).post("/api/feedback").set(auth(aarav)).send({ orderId: id, rating: 4, message: "Quick, thanks" }).expect(201);
+    await request(app).post("/api/feedback").set(auth(aarav)).send({ orderId: id, rating: 1 }).expect(400);
+    const o = await request(app).get(`/api/orders/${id}`).set(auth(aarav)).expect(200);
+    assert.equal(o.body.feedback.rating, 4);
+    await request(app).post("/api/feedback").set(auth(aarav)).send({ message: "" }).expect(400);
+    await request(app).post("/api/feedback").set(auth(aarav)).send({ message: "Please stock more pens" }).expect(201);
+
+    await request(app).get("/api/feedback").set(auth(aarav)).expect(401);
+    await request(app).get("/api/feedback").set(auth(await staffLogin("ravi@bitbasket.in"))).expect(403);
+    const list = await request(app).get("/api/feedback").set(auth(staff)).expect(200);
+    assert.equal(list.body[0].message, "Please stock more pens");
+    assert.equal(list.body[0].customer.name, "Aarav Sharma");
+    assert.equal(list.body[1].orderNo, placed.body[0].orderNo);
   });
 });
 

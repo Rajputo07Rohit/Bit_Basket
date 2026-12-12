@@ -164,6 +164,16 @@ describe("products and stock", () => {
     assert.equal(hist.body[0].by, "Super Admin");
     await request(app).post("/api/products/p4/stock").set(as("admin")).send({ change: 1, reason: "restock" }).expect(400);
   });
+  test("permanent delete removes the product and its stock history; managers only", async () => {
+    const body = { slug: "test-purge-me", name: "Purge Me", departmentId: "d2", price: 100, mrp: 100, stock: 3, lowStockAt: 1, unit: "1 pc", image: "", tags: [], isActive: true };
+    const p = (await request(app).post("/api/products").set(as("admin")).send(body).expect(201)).body;
+    await request(app).post(`/api/products/${p.id}/stock`).set(as("admin")).send({ change: 2, reason: "restock" }).expect(200);
+    await request(app).delete(`/api/products/${p.id}?permanent=true`).set(as("shopStaff")).expect(403);
+    await request(app).delete(`/api/products/${p.id}?permanent=true`).set(as("manager")).expect(204);
+    await request(app).get(`/api/products/${p.id}`).set(as("admin")).expect(404);
+    assert.equal(await c.stockMovements.countDocuments({ productId: p.id }), 0);
+    assert.ok(await c.auditLog.findOne({ action: "product.purge", entity: "Purge Me" }));
+  });
   test("archiving hides it from the shop but not from staff", async () => {
     await request(app).delete(`/api/products/${id}`).set(as("admin")).expect(204);
     await request(app).get("/api/products/test-stapler").expect(404);
@@ -324,6 +334,15 @@ describe("students, staff, settings", () => {
     await request(app).put("/api/settings").set(as("admin")).send({ codLimit: -1 }).expect(400);
     const audit = await request(app).get("/api/audit").set(as("admin")).expect(200);
     assert.equal(audit.body[0].action, "settings.update");
+  });
+
+  test("a new delivery fee applies to every department; delivery time is a setting", async () => {
+    const r = await request(app).put("/api/settings").set(as("admin")).send({ deliveryFee: 1500, etaMinutes: 12 }).expect(200);
+    assert.equal(r.body.etaMinutes, 12);
+    const depts = await request(app).get("/api/departments").expect(200);
+    assert.ok(depts.body.every((d: { deliveryFee: number }) => d.deliveryFee === 1500));
+    assert.equal((await request(app).get("/api/settings").expect(200)).body.etaMinutes, 12);
+    await request(app).put("/api/settings").set(as("admin")).send({ etaMinutes: 0 }).expect(400);
   });
 });
 

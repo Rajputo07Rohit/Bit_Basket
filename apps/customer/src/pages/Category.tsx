@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { Clock, FileUp, PackageSearch } from "lucide-react";
-import { DEPT_EMOJI, DEPT_TAGLINE, type Product } from "@bit/shared";
+import { DEPT_EMOJI, DEPT_TAGLINE } from "@bit/shared";
 import { Button, EmptyState, ErrorState, Skeleton, cn } from "@bit/ui";
 import { useDeptMap } from "../hooks/useDepartments";
 import { useProducts } from "../hooks/useProducts";
@@ -9,19 +9,7 @@ import { ProductGrid, ProductGridSkeleton } from "../features/catalog/ProductGri
 import { FilterChips } from "../features/catalog/FilterChips";
 import { ClosedBanner } from "../features/catalog/ClosedBanner";
 import { PageHeader } from "../layouts/PageHeader";
-
-type Sort = "relevance" | "price_asc" | "price_desc" | "discount";
-const SORTS: { value: Sort; label: string }[] = [
-  { value: "relevance", label: "Relevance" },
-  { value: "price_asc", label: "Price: low to high" },
-  { value: "price_desc", label: "Price: high to low" },
-  { value: "discount", label: "Biggest discount" },
-];
-const off = (p: Product) => (p.mrp > p.price ? (p.mrp - p.price) / p.mrp : 0);
-const sorters: Record<Sort, (a: Product, b: Product) => number> = {
-  relevance: () => 0, price_asc: (a, b) => a.price - b.price,
-  price_desc: (a, b) => b.price - a.price, discount: (a, b) => off(b) - off(a),
-};
+import { SortSelect, sortProducts, type Sort } from "../features/catalog/sort";
 
 export default function Category() {
   const { slug = "" } = useParams();
@@ -43,8 +31,7 @@ export default function Category() {
 
   if (depts.data && !dept) return <Navigate to="/" replace />;
 
-  const list = all.filter(p => tag === "all" || p.tags.includes(tag)).sort(sorters[sort])
-    .sort((a, b) => Number(a.stock <= 0) - Number(b.stock <= 0));
+  const list = sortProducts(all.filter(p => tag === "all" || p.tags.includes(tag)), sort);
 
   return (
     <div className="flex flex-col gap-4 md:gap-5">
@@ -65,13 +52,7 @@ export default function Category() {
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {products.isPending ? <div className="flex gap-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-8 w-20 rounded-full" />)}</div>
           : <FilterChips label="Filter" chips={chips} value={tag} onChange={setTag} />}
-        <label className="flex shrink-0 items-center gap-2 text-xs text-muted">
-          Sort
-          <select value={sort} onChange={e => setSort(e.target.value as Sort)}
-            className="h-8 rounded-lg border border-line bg-card px-2 text-xs text-ink outline-none focus:border-brand">
-            {SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
-        </label>
+        <SortSelect value={sort} onChange={setSort} />
       </div>
 
       {products.isError ? <ErrorState title="Couldn't load products" error={products.error} onRetry={() => products.refetch()} retrying={products.isFetching} />

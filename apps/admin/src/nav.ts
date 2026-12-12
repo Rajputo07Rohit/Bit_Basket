@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, ClipboardList, Package, Boxes, Printer, Store, GraduationCap,
-  CreditCard, Bike, BarChart3, UserCog, Settings, ScrollText, HardDrive, type LucideIcon,
+  CreditCard, Bike, BarChart3, UserCog, Settings, ScrollText, HardDrive, MessageSquareHeart, type LucideIcon,
 } from "lucide-react";
 import type { StaffRole } from "@bit/shared";
 
@@ -22,6 +22,7 @@ export const NAV: NavItem[] = [
   { to: "/payments", label: "Payments", icon: CreditCard, roles: MGMT },
   { to: "/delivery", label: "Delivery", icon: Bike, roles: ALL },
   { to: "/reports", label: "Reports", icon: BarChart3, roles: MGMT },
+  { to: "/feedback", label: "Feedback", icon: MessageSquareHeart, roles: MGMT },
   { to: "/staff", label: "Staff", icon: UserCog, roles: ["super_admin"] },
   { to: "/storage", label: "Storage", icon: HardDrive, roles: MGMT },
   { to: "/settings", label: "Settings", icon: Settings, roles: ["super_admin"] },

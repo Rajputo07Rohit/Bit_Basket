@@ -8,6 +8,7 @@ import { useDeptMap } from "../hooks/useDepartments";
 import { useDebounce } from "../hooks/useDebounce";
 import { GRID, ProductGridSkeleton } from "../features/catalog/ProductGrid";
 import { ProductCard } from "../features/catalog/ProductCard";
+import { SortSelect, sortProducts, type Sort } from "../features/catalog/sort";
 
 const RECENT_KEY = "bitbasket-recent-searches";
 const POPULAR = ["notebook", "pen", "maggi", "print", "calculator", "coffee", "detergent", "binding"];
@@ -20,6 +21,7 @@ export default function Search() {
   const [text, setText] = useState(params.get("q") ?? "");
   const [recent, setRecent] = useState(loadRecent);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [sort, setSort] = useState<Sort>("relevance");
   const q = useDebounce(text.trim(), 300);
   const results = useProducts(undefined, q || undefined);
   const depts = useDeptMap();
@@ -33,10 +35,11 @@ export default function Search() {
     setRecent(r => { const next = [q, ...r.filter(x => x !== q)].slice(0, 6); saveRecent(next); return next; });
   }, [q, results.data]);
 
-  const grouped = useMemo(() => {
-    const list = (results.data ?? []).slice().sort((a, b) => Number(a.stock <= 0) - Number(b.stock <= 0));
-    return (depts.data ?? []).map(d => ({ dept: d, items: list.filter(p => p.departmentId === d.id) })).filter(g => g.items.length);
-  }, [results.data, depts.data]);
+  const sorted = useMemo(() => sortProducts(results.data ?? [], sort), [results.data, sort]);
+  // Relevance keeps results grouped by department; a price sort shows one list across departments.
+  const grouped = useMemo(() => sort === "relevance"
+    ? (depts.data ?? []).map(d => ({ dept: d, items: sorted.filter(p => p.departmentId === d.id) })).filter(g => g.items.length)
+    : [], [sorted, depts.data, sort]);
 
   const pick = (term: string) => { setText(term); inputRef.current?.focus(); };
 
@@ -76,11 +79,15 @@ export default function Search() {
         <ErrorState title="Search failed" error={results.error} onRetry={() => results.refetch()} retrying={results.isFetching} />
       ) : results.isPending ? (
         <ProductGridSkeleton count={6} />
-      ) : grouped.length === 0 ? (
+      ) : sorted.length === 0 ? (
         <EmptyState icon={SearchX} title={`No results for “${q}”`} message="Check the spelling or try something more general, like “pen” or “snacks”." />
       ) : (
         <div className="flex flex-col gap-6">
-          <p className="text-sm text-muted">{results.data.length} result{results.data.length > 1 ? "s" : ""} for <b className="text-ink">“{q}”</b></p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-muted">{results.data.length} result{results.data.length > 1 ? "s" : ""} for <b className="text-ink">“{q}”</b></p>
+            <SortSelect value={sort} onChange={setSort} />
+          </div>
+          {sort !== "relevance" && <div className={GRID}>{sorted.map(p => <ProductCard key={p.id} product={p} dept={depts.map[p.departmentId]} />)}</div>}
           {grouped.map(({ dept, items }) => (
             <section key={dept.id}>
               <h2 className="mb-3 flex items-center gap-2 text-base font-bold">{DEPT_EMOJI[dept.slug]} {dept.name}

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Bike, CheckCircle2, Phone } from "lucide-react";
-import { api, formatPrice, timeAgo, type Order, type Staff } from "@bit/shared";
+import { Bike, CalendarClock, CheckCircle2, Phone, UserCheck } from "lucide-react";
+import { api, formatPrice, formatTime, scheduleLabel, timeAgo, type Order, type Staff } from "@bit/shared";
 import { Badge, Button, Card, CardHeader, EmptyState, StatusBadge } from "@bit/ui";
 import { DeptBadge, PageHeader, QueryView, SelectSm } from "../components/common";
 import { NextStatusButton } from "../components/OrderActions";
@@ -37,7 +37,8 @@ function DeliveryCard({ order: o, rider }: { order: Order; rider?: Staff }) {
         <StatusBadge status={o.status} />
       </div>
       <p className="text-base font-semibold">{o.address.hostel}, room {o.address.room}</p>
-      <p className="text-sm text-muted">{o.slot && `Slot ${o.slot} · `}{o.items.reduce((t, i) => t + i.qty, 0)} items · <DeptBadge dept={depts.get(o.departmentId)} /></p>
+      <p className="text-sm text-muted">{o.items.reduce((t, i) => t + i.qty, 0)} items · <DeptBadge dept={depts.get(o.departmentId)} /></p>
+      <When order={o} />
       {o.customer && (
         <p className="flex items-center gap-2 text-sm">{o.customer.name}
           {o.customer.phone && <a href={`tel:${o.customer.phone}`} className="inline-flex items-center gap-1 font-semibold text-brand"><Phone className="size-3.5" /> Call</a>}
@@ -100,25 +101,44 @@ function Dispatch() {
   );
 }
 
+/** Scheduled slot and/or the promised delivery time. */
+function When({ order: o }: { order: Order }) {
+  if (!o.scheduledFor && !o.etaAt && !o.slot) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+      {o.scheduledFor ? <span className="flex items-center gap-1 font-semibold text-info"><CalendarClock className="size-3.5" /> {scheduleLabel(o.scheduledFor)}</span>
+        : o.slot && <span className="text-muted">Slot {o.slot}</span>}
+      {o.etaAt && <span className={new Date(o.etaAt).getTime() < Date.now() ? "font-semibold text-danger" : "text-muted"}>Due by {formatTime(o.etaAt)}</span>}
+    </p>
+  );
+}
+
 function AssignCard({ order: o, riders }: { order: Order; riders: Staff[] }) {
   const depts = useDeptMap();
+  const me = useMe();
   const [rider, setRider] = useState("");
-  const m = useAction(() => api.assignDelivery(o.id, rider), { invalidate: [["orders"]], success: x => `${x.orderNo} is out for delivery` });
+  const m = useAction((staffId: string) => api.assignDelivery(o.id, staffId), {
+    invalidate: [["orders"]], success: (x, staffId) => staffId === me.id ? `${x.orderNo} is yours to deliver` : `${x.orderNo} is out for delivery`,
+  });
   return (
     <Card className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Link to={`/orders/${o.id}`} className="font-semibold text-brand hover:underline">{o.orderNo}</Link>
         <span className="text-xs text-muted">ready {timeAgo(o.statusHistory.at(-1)?.at ?? o.createdAt)}</span>
       </div>
-      <p className="text-sm">{o.address.hostel}, room {o.address.room}{o.slot && ` · slot ${o.slot}`}</p>
+      <p className="text-sm">{o.address.hostel}, room {o.address.room}</p>
+      <When order={o} />
       <DeptBadge dept={depts.get(o.departmentId)} />
-      <form className="mt-1 flex gap-2" onSubmit={e => { e.preventDefault(); if (rider) m.mutate(undefined); }}>
+      <form className="mt-1 flex gap-2" onSubmit={e => { e.preventDefault(); if (rider) m.mutate(rider); }}>
         <SelectSm value={rider} onChange={e => setRider(e.target.value)} aria-label={`Rider for ${o.orderNo}`} className="min-w-0 flex-1">
           <option value="">Choose rider…</option>
           {riders.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
         </SelectSm>
-        <Button type="submit" size="sm" disabled={!rider} loading={m.isPending}>Send out</Button>
+        <Button type="submit" size="sm" disabled={!rider} loading={m.isPending && m.variables === rider}>Send out</Button>
       </form>
+      <Button variant="outline" size="sm" className="self-start" loading={m.isPending && m.variables === me.id} onClick={() => m.mutate(me.id)}>
+        <UserCheck className="size-3.5" /> Assign to me
+      </Button>
     </Card>
   );
 }

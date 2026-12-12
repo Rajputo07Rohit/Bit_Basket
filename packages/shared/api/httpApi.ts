@@ -1,6 +1,6 @@
 import type { Api } from "./mockApi";
 import type {
-  DashboardStats, DayStat, Department, Order, AuditEntry, PaymentSession, PrintJob, Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
+  DashboardStats, DayStat, Department, Feedback, Order, AuditEntry, PaymentSession, PrintJob, Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
 } from "../types";
 
 /**
@@ -97,7 +97,7 @@ export const httpApi: Api = {
     if (!res.ok || !data?.secure_url) throw new Error(`Photo upload failed: ${data?.error?.message ?? res.status}`);
     return data.secure_url;
   },
-  deleteProduct: id => call<void>("DELETE", `/products/${encodeURIComponent(id)}`),
+  deleteProduct: (id, { permanent } = {}) => call<void>("DELETE", `/products/${encodeURIComponent(id)}`, { query: { permanent: permanent || undefined } }),
   adjustStock: (id, change, reason) => call<Product>("POST", `/products/${encodeURIComponent(id)}/stock`, { body: { change, reason } }),
   getStockHistory: productId => call<StockMovement[]>("GET", "/stock-movements", { query: { productId } }),
 
@@ -107,6 +107,7 @@ export const httpApi: Api = {
   updateOrderStatus: (id, status) => call<Order>("PATCH", `/orders/${encodeURIComponent(id)}/status`, { body: { status } }),
   cancelOrder: id => call<Order>("PATCH", `/orders/${encodeURIComponent(id)}/status`, { body: { status: "cancelled" } }),
   refundOrder: id => call<Order>("POST", `/orders/${encodeURIComponent(id)}/refund`),
+  setOrderEta: (id, minutes) => call<Order>("PATCH", `/orders/${encodeURIComponent(id)}/eta`, { body: { minutes } }),
   assignDelivery: (orderId, staffId) => call<Order>("POST", `/orders/${encodeURIComponent(orderId)}/assign`, { body: { staffId } }),
 
   // ── Print
@@ -125,6 +126,8 @@ export const httpApi: Api = {
   getDashboard: date => call<DashboardStats>("GET", "/dashboard", { query: { date } }),
   getStats: (opts = {}) => call<DayStat[]>("GET", "/stats", { query: opts }),
   getAuditLog: () => call<AuditEntry[]>("GET", "/audit"),
+  sendFeedback: ({ userId: _u, ...input }) => call<Feedback>("POST", "/feedback", { body: input }),
+  getFeedback: () => call<Feedback[]>("GET", "/feedback"),
   getStorage: () => call<StorageReport>("GET", "/storage"),
   cleanupStorage: () => call<StorageCleanup>("POST", "/storage/cleanup"),
 };

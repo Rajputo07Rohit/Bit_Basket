@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { Home, Search, ReceiptText, User, MapPin, Clock, ShoppingBag, ChevronDown, Megaphone } from "lucide-react";
-import { formatPrice } from "@bit/shared";
+import { DEFAULT_ETA_MINUTES, formatPrice } from "@bit/shared";
 import { Logo, LogoMark, cn } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 import { CartBar } from "../features/cart/CartBar";
@@ -50,7 +50,9 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const showMobileSearch = pathname === "/" || pathname.startsWith("/c/");
   const showCartBar = !NO_CART_BAR.some(p => pathname.startsWith(p));
-  const announcement = useSettings().data?.announcement?.trim();
+  const settings = useSettings().data;
+  const announcement = settings?.announcement?.trim();
+  const eta = settings?.etaMinutes ?? DEFAULT_ETA_MINUTES;
 
   const delivery = (
     <Link to="/profile" className="group min-w-0" title="Change delivery address">
@@ -68,7 +70,7 @@ export function AppLayout() {
             <Link to="/" aria-label="BitBasket home"><LogoMark className="size-9" /></Link>
             <div className="min-w-0 flex-1">{delivery}</div>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-on-accent">
-              <Clock className="size-3.5" /> 20 min
+              <Clock className="size-3.5" /> {eta} min
             </span>
           </div>
           {showMobileSearch && <SearchBox className="mt-2.5 md:hidden" />}

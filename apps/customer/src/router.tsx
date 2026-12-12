@@ -55,6 +55,11 @@ export const router = createBrowserRouter([
         ],
       },
       {
+        // Printable invoice: no app header or tabs, so the PDF is just the invoice.
+        element: <RequireAuth />,
+        children: [{ path: "/orders/:id/invoice", lazy: page(() => import("./pages/Invoice")) }],
+      },
+      {
         element: <RequireAuth />,
         children: [{
           element: <AppLayout />,

@@ -1,10 +1,11 @@
 import { db, save, audit } from "../mock/db";
 import { stats } from "../mock/stats";
 import type {
-  CreateOrderInput, DashboardStats, Department, Order, OrderStatus, PaymentSession, PrintJob,
+  CreateOrderInput, DashboardStats, Department, Feedback, FeedbackInput, Order, OrderStatus, PaymentSession, PrintJob,
   Product, Settings, Staff, StockMovement, StorageCleanup, StorageReport, User,
 } from "../types";
 import { ACTIVE_STATUSES, DEMO_OTP, DEMO_PASSWORD, isService } from "../constants";
+import { isValidSlot, slotRange } from "../schedule";
 import { groupBy } from "../format";
 import { computePrintPrice, describePrint, MAX_PRINT_PAGES, PRINT_DEPT_ID } from "../print";
 
@@ -33,11 +34,21 @@ function setStatus(o: Order, status: OrderStatus) {
   o.status = status;
   o.statusHistory.push({ status, at: new Date().toISOString() });
   if (status === "delivered" && o.paymentMode === "cod") o.paymentStatus = "paid";
+  if (status === "accepted" && !o.etaAt) o.etaAt = defaultEta(o);
+}
+
+/** Expected delivery when an order is accepted: the slot's end, or now + the department's time. */
+function defaultEta(o: Order) {
+  if (o.scheduledFor) return new Date(new Date(o.scheduledFor).getTime() + 30 * 60_000).toISOString();
+  const mins = db.departments.find(d => d.id === o.departmentId)?.etaMinutes ?? db.settings.etaMinutes;
+  return new Date(Date.now() + mins * 60_000).toISOString();
 }
 
 function buildOrders(input: CreateOrderInput): Order[] {
   const user = db.users.find(u => u.id === input.userId) ?? notFound("User");
   if (!input.lines.length) throw new Error("Your cart is empty");
+  if (input.paymentMode === "card") throw new Error("Pay by UPI / online or cash on delivery");
+  if (input.scheduledFor && !isValidSlot(input.scheduledFor)) throw new Error("That delivery slot is no longer available, please pick another");
 
   for (const line of input.lines) {
     if (line.print) {
@@ -79,6 +90,7 @@ function buildOrders(input: CreateOrderInput): Order[] {
       status: pending ? "payment_pending" : "placed",
       statusHistory: [{ status: pending ? "payment_pending" : "placed", at: now }],
       address: input.address, createdAt: now,
+      ...(input.scheduledFor && { scheduledFor: input.scheduledFor, slot: slotRange(input.scheduledFor) }),
     };
   });
 
@@ -219,9 +231,16 @@ export const mockApi = {
       r.readAsDataURL(file);
     });
   },
-  async deleteProduct(id: string) {
+  /** Archives the product, or with `permanent` removes it for good (old orders keep their copy). */
+  async deleteProduct(id: string, { permanent = false }: { permanent?: boolean } = {}) {
     await wait();
     const p = findProduct(id);
+    if (permanent) {
+      db.products.splice(db.products.indexOf(p), 1);
+      db.stockMovements = db.stockMovements.filter(m => m.productId !== id);
+      audit("product.purge", p.name, { ...p }, undefined); save();
+      return;
+    }
     audit("product.delete", p.name, { isActive: p.isActive }, { isActive: false });
     p.isActive = false; save();
   },
@@ -299,6 +318,16 @@ export const mockApi = {
     return out(o);
   },
   async cancelOrder(id: string) { return mockApi.updateOrderStatus(id, "cancelled"); },
+  /** Staff set when the order will reach the student: `minutes` from now. */
+  async setOrderEta(id: string, minutes: number) {
+    await wait();
+    const o = findOrder(id);
+    if (["delivered", "cancelled", "payment_pending"].includes(o.status)) throw new Error("This order can't get a delivery time now");
+    const before = o.etaAt;
+    o.etaAt = new Date(Date.now() + minutes * 60_000).toISOString();
+    audit("order.eta", o.orderNo, { etaAt: before ?? null }, { etaAt: o.etaAt }); save();
+    return out(o);
+  },
   async refundOrder(id: string) {
     await wait();
     const o = findOrder(id);
@@ -367,6 +396,8 @@ export const mockApi = {
   async saveSettings(patch: Partial<Settings>) {
     await wait();
     const before = { ...db.settings };
+    // The delivery fee is one setting for the whole shop: saving it updates every department.
+    if (patch.deliveryFee !== undefined && patch.deliveryFee !== before.deliveryFee) db.departments.forEach(d => { d.deliveryFee = patch.deliveryFee!; });
     Object.assign(db.settings, patch);
     audit("settings.update", "settings", before, { ...db.settings }); save();
     return out(db.settings);
@@ -374,12 +405,37 @@ export const mockApi = {
   async getDashboard(date = ymd(new Date())) { await wait(); return out(buildStats(date)); },
   async getStats(_opts: { days?: number; to?: string } = {}) { await wait(); return out(stats); },
   async getAuditLog() { await wait(); return out(db.auditLog); },
+
+  // ── Feedback
+  async sendFeedback(input: FeedbackInput & { userId: string }) {
+    await wait();
+    const message = input.message.trim();
+    let order: Order | undefined;
+    if (input.orderId) {
+      order = findOrder(input.orderId);
+      if (order.userId !== input.userId) notFound("Order");
+      if (order.status !== "delivered") throw new Error("You can rate an order once it's delivered");
+      if (order.feedback) throw new Error("You've already rated this order");
+      if (!input.rating || input.rating < 1 || input.rating > 5) throw new Error("Pick 1 to 5 stars");
+    } else if (message.length < 3) throw new Error("Write a few words");
+    const at = new Date().toISOString();
+    const f: Feedback = { id: uid("f"), at, userId: input.userId, message, ...(input.rating && { rating: input.rating }), ...(order && { orderId: order.id, orderNo: order.orderNo }) };
+    db.feedback.unshift(f);
+    if (order) order.feedback = { rating: input.rating!, ...(message && { comment: message }), at };
+    save();
+    return out(f);
+  },
+  async getFeedback(): Promise<Feedback[]> {
+    await wait();
+    const users = new Map(db.users.map(u => [u.id, u]));
+    return out(db.feedback.map(f => ({ ...f, customer: users.has(f.userId) ? { name: users.get(f.userId)!.name, phone: users.get(f.userId)!.phone } : undefined })));
+  },
   /** The demo build keeps no files, so storage is always empty here. */
   async getStorage(): Promise<StorageReport> {
     await wait();
     const none = { count: 0, bytes: 0 };
     return {
-      usedBytes: 0, limitBytes: 512 * 1024 * 1024, pauseUploadsAtBytes: 435 * 1024 * 1024,
+      usedBytes: 0, limitBytes: 512 * 1024 * 1024, pauseUploadsAtBytes: 481 * 1024 * 1024, alertAtBytes: 450 * 1024 * 1024,
       printFiles: { count: 0, storedBytes: 0, originalBytes: 0, groups: { unordered: none, queued: none, printed: none, finished: none } },
       removable: none,
     };

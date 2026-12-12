@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
-import { ACTIVE_STATUSES, DEPT_EMOJI, ORDER_STATUS, STATUS_FLOW, type Department, type Order } from "@bit/shared";
+import { ACTIVE_STATUSES, DEPT_EMOJI, ORDER_STATUS, STATUS_FLOW, formatTime, scheduleLabel, type Department, type Order } from "@bit/shared";
 import { cn } from "@bit/ui";
 
 /** Live order summary on Home — one tap to tracking. */
@@ -19,7 +19,8 @@ export function ActiveOrderCard({ orders, deptMap }: { orders: Order[]; deptMap:
         <span className="absolute -top-1 -right-1 size-3 rounded-full bg-brand animate-pulse-ring" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium text-brand-dark">{ORDER_STATUS[o.status].label}{o.slot && ` · arriving ${o.slot}`}</p>
+        <p className="text-xs font-medium text-brand-dark">{ORDER_STATUS[o.status].label}
+          {o.etaAt ? ` · arriving by ${formatTime(o.etaAt)}` : o.scheduledFor ? ` · ${scheduleLabel(o.scheduledFor)}` : o.slot && ` · arriving ${o.slot}`}</p>
         <p className="truncate font-display font-bold">{o.items.map(i => i.name).join(", ")}</p>
         <div className="mt-2 flex gap-1" aria-label={`Step ${step + 1} of ${STATUS_FLOW.length}`}>
           {STATUS_FLOW.map((s, i) => <span key={s} className={cn("h-1.5 flex-1 rounded-full", i <= step ? "bg-brand" : "bg-brand/15")} />)}

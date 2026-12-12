@@ -1,5 +1,5 @@
-import type { AuditEntry, Settings, StockMovement } from "../types";
-import { COD_LIMIT, DELIVERY_FEE, MIN_ORDER } from "../constants";
+import type { AuditEntry, Feedback, Settings, StockMovement } from "../types";
+import { COD_LIMIT, DEFAULT_ETA_MINUTES, DELIVERY_FEE, MIN_ORDER } from "../constants";
 import { departments } from "./departments";
 import { products } from "./products";
 import { orders } from "./orders";
@@ -11,13 +11,14 @@ const KEY = "bitbasket-mockdb-v1";
 
 const settings: Settings = {
   deliveryFee: DELIVERY_FEE, minOrder: MIN_ORDER, codLimit: COD_LIMIT,
-  announcement: "",
+  announcement: "", etaMinutes: DEFAULT_ETA_MINUTES,
 };
 
 const seed = {
   departments, products, orders, users, staff, printJobs, settings,
   stockMovements: [] as StockMovement[],
   auditLog: [] as AuditEntry[],
+  feedback: [] as Feedback[],
 };
 export type MockDb = typeof seed;
 
@@ -25,7 +26,9 @@ function load(): MockDb {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? "") as Partial<MockDb>;
     // Merge so collections added after the data was saved still get seeded.
-    return { ...structuredClone(seed), ...stored };
+    const merged = { ...structuredClone(seed), ...stored };
+    merged.settings = { ...seed.settings, ...stored.settings };
+    return merged;
   } catch {
     return structuredClone(seed);
   }

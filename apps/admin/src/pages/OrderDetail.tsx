@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Bike, Phone, ReceiptIndianRupee } from "lucide-react";
-import { api, formatDateTime, formatPrice, ORDER_STATUS } from "@bit/shared";
+import { ArrowLeft, Bike, CalendarClock, Phone, ReceiptIndianRupee, Star, UserCheck } from "lucide-react";
+import { api, formatDateTime, formatPrice, formatTime, ORDER_STATUS, PAYMENT_LABEL, scheduleLabel, type Order } from "@bit/shared";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, StatusBadge, buttonClass } from "@bit/ui";
 import { DeptBadge, PageHeader, QueryView, SelectSm } from "../components/common";
 import { CancelOrderButton, NextStatusButton } from "../components/OrderActions";
@@ -81,8 +81,11 @@ export default function OrderDetail() {
                       <a href={`tel:${o.customer.phone}`} className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-brand"><Phone className="size-3.5" /> {o.customer.phone}</a>
                     )}
                     <p className="mt-3 text-sm">{o.address.hostel}, room {o.address.room}</p>
-                    {o.slot && <p className="text-sm text-muted">Delivery slot {o.slot}</p>}
+                    {o.scheduledFor ? <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-info"><CalendarClock className="size-4" /> Scheduled: {scheduleLabel(o.scheduledFor)}</p>
+                      : o.slot && <p className="text-sm text-muted">Delivery slot {o.slot}</p>}
                   </Card>
+
+                  {me.role !== "delivery" && <EtaCard order={o} />}
 
                   <Card id="delivery">
                     <CardHeader title="Delivery" />
@@ -97,13 +100,18 @@ export default function OrderDetail() {
                         <Button type="submit" size="sm" disabled={!rider} loading={assign.isPending}>Assign</Button>
                       </form>
                     )}
+                    {canAssign && o.assignedTo !== me.id && (
+                      <Button variant="outline" size="sm" className="mt-2" loading={assign.isPending && assign.variables === me.id} onClick={() => assign.mutate(me.id)}>
+                        <UserCheck className="size-3.5" /> Assign to me
+                      </Button>
+                    )}
                     {canAssign && o.status === "ready" && <p className="mt-2 text-xs text-muted">Assigning a ready order marks it out for delivery.</p>}
                   </Card>
 
                   <Card>
                     <CardHeader title="Payment" />
                     <div className="flex items-center gap-2 text-sm">
-                      <span className="uppercase">{o.paymentMode}</span>
+                      <span>{PAYMENT_LABEL[o.paymentMode]}</span>
                       <Badge tone={o.paymentStatus === "paid" ? "brand" : o.paymentStatus === "failed" ? "danger" : o.paymentStatus === "refunded" ? "info" : "muted"}>{o.paymentStatus}</Badge>
                     </div>
                     {o.refund === "pending" && <p className="mt-2 text-xs text-warning">Cashfree hasn't accepted the refund yet. It's retried every 10 minutes.</p>}
@@ -118,6 +126,17 @@ export default function OrderDetail() {
                       </>
                     )}
                   </Card>
+
+                  {o.feedback && (
+                    <Card>
+                      <CardHeader title="Customer rating" />
+                      <p className="flex items-center gap-0.5" aria-label={`${o.feedback.rating} out of 5`}>
+                        {[1, 2, 3, 4, 5].map(n => <Star key={n} className={`size-5 ${n <= o.feedback!.rating ? "fill-accent text-warning" : "text-line"}`} />)}
+                      </p>
+                      {o.feedback.comment && <p className="mt-2 text-sm">“{o.feedback.comment}”</p>}
+                      <p className="mt-1 text-xs text-muted">{formatDateTime(o.feedback.at)}</p>
+                    </Card>
+                  )}
                 </div>
               </div>
             </>
@@ -125,5 +144,44 @@ export default function OrderDetail() {
         }}
       </QueryView>
     </>
+  );
+}
+
+const QUICK_MINUTES = [10, 15, 20, 30, 45, 60];
+
+/** When the order will reach the student. Staff pick minutes from now; the student sees the time. */
+function EtaCard({ order: o }: { order: Order }) {
+  const [custom, setCustom] = useState("");
+  const set = useAction((minutes: number) => api.setOrderEta(o.id, minutes), {
+    invalidate: [["orders"]], success: x => `${x.orderNo}: delivery by ${formatTime(x.etaAt!)}`, onSuccess: () => setCustom(""),
+  });
+  const open = !["delivered", "cancelled", "payment_pending"].includes(o.status);
+  const left = o.etaAt ? Math.round((new Date(o.etaAt).getTime() - Date.now()) / 60_000) : undefined;
+  return (
+    <Card>
+      <CardHeader title="Delivery time" />
+      {o.etaAt ? (
+        <p className="text-sm">
+          Expected by <b>{formatTime(o.etaAt)}</b>
+          {open && left !== undefined && <span className={left < 0 ? "font-semibold text-danger" : "text-muted"}> · {left < 0 ? `${-left} min late` : `in ${left} min`}</span>}
+        </p>
+      ) : <p className="text-sm text-muted">{open ? "Set when you accept the order, or choose it now." : "No delivery time was set."}</p>}
+      {open && (
+        <>
+          <p className="mt-3 mb-1.5 text-xs text-muted">Deliver in…</p>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_MINUTES.map(m => (
+              <Button key={m} type="button" variant="outline" size="sm" disabled={set.isPending} onClick={() => set.mutate(m)}>{m} min</Button>
+            ))}
+          </div>
+          <form className="mt-2 flex gap-2" onSubmit={e => { e.preventDefault(); const n = Number(custom); if (n >= 1) set.mutate(Math.round(n)); }}>
+            <input type="number" min={1} max={2880} inputMode="numeric" value={custom} onChange={e => setCustom(e.target.value)} placeholder="Other (minutes)" aria-label="Minutes until delivery"
+              className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-card px-2.5 text-sm outline-none focus:border-brand" />
+            <Button type="submit" size="sm" disabled={!(Number(custom) >= 1)} loading={set.isPending}>Set</Button>
+          </form>
+          <p className="mt-2 text-xs text-muted">The student sees this time on their order.</p>
+        </>
+      )}
+    </Card>
   );
 }

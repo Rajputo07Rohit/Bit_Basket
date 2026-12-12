@@ -18,8 +18,13 @@ export const UNORDERED_TTL_MS = 2 * 60 * 60_000;
 export const MAX_UNORDERED_PER_STUDENT = 6;
 /** Free plan size. Set STORAGE_LIMIT_MB on a bigger plan. */
 export const DEFAULT_STORAGE_LIMIT_MB = 512;
-/** Uploads pause at this share of the limit, leaving room for orders and logins. */
-const PAUSE_AT = 0.85;
+/** Admins get a warning at this share of the limit: 450 MB on the free 512 MB plan. */
+const ALERT_AT = 450 / 512;
+/**
+ * Uploads pause at this share of the limit (about 481 MB of 512), leaving room for orders and
+ * logins. It sits above the warning so admins have time to free space first.
+ */
+const PAUSE_AT = 0.94;
 
 const MB = 1024 * 1024;
 const FINISHED = ["delivered", "cancelled"];
@@ -31,7 +36,7 @@ export async function usedBytes(c: Collections) {
 }
 
 export const storageLimits = (limitMb = DEFAULT_STORAGE_LIMIT_MB) =>
-  ({ limitBytes: limitMb * MB, pauseUploadsAtBytes: Math.floor(limitMb * MB * PAUSE_AT) });
+  ({ limitBytes: limitMb * MB, pauseUploadsAtBytes: Math.floor(limitMb * MB * PAUSE_AT), alertAtBytes: Math.floor(limitMb * MB * ALERT_AT) });
 
 /** Whether an upload of `incoming` bytes would push the database past the pause line. */
 export async function uploadsPaused(c: Collections, incoming: number, limitMb?: number) {

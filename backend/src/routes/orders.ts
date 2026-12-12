@@ -1,13 +1,13 @@
 import express, { Router, type Request } from "express";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import type { Order, PrintJob, Staff } from "@bit/shared/types";
+import type { Feedback, Order, PrintJob, Staff } from "@bit/shared/types";
 import { MAX_PRINT_FILE_MB, MAX_PRINT_INSTRUCTIONS, PRINT_DEPT_ID } from "@bit/shared/print";
 import { deptScope, requireRole, requireStudent, ROLES } from "../auth";
 import { audit, type Ctx } from "../context";
-import { out, type Collections } from "../db";
-import { badRequest, forbidden, HttpError, notFound, parse } from "../http";
-import { applyStatus, cancelByStudent, confirmPayment, placeOrders } from "../orders";
+import { newId, out, type Collections } from "../db";
+import { badRequest, forbidden, HttpError, notFound, nowIso, parse } from "../http";
+import { applyStatus, cancelByStudent, confirmPayment, placeOrders, setEta } from "../orders";
 import { groupOrders, sendRefund, startPayment, syncPayment } from "../payments";
 import { countPdfPages } from "../pdf";
 import { readPrintFile, savePrintFile, sweepUnorderedFiles, uploadsPaused } from "../printFiles";
@@ -53,7 +53,15 @@ const createBody = z.object({
     }).optional(),
   })).min(1, "Your cart is empty").max(100),
   address: z.object({ hostel: z.string().trim().min(1, "Pick your hostel").max(60), room: z.string().trim().min(1, "Enter your room").max(20) }),
-  paymentMode: z.enum(["upi", "card", "cod"]),
+  // Cards are paid through the same online (Cashfree) checkout as UPI.
+  paymentMode: z.enum(["upi", "cod"], { message: "Pay by UPI / online or cash on delivery" }),
+  scheduledFor: z.string().max(40).optional(),
+});
+
+const feedbackBody = z.object({
+  orderId: z.string().max(60).optional(),
+  rating: z.number().int().min(1, "Pick 1 to 5 stars").max(5, "Pick 1 to 5 stars").optional(),
+  message: z.string().trim().max(1000, "Keep it under 1000 characters").default(""),
 });
 
 export function orderRoutes({ c, config }: Ctx) {
@@ -203,17 +211,65 @@ export function orderRoutes({ c, config }: Ctx) {
     res.json((await withCustomer(c, [await loadVisible(req, o.id)]))[0]);
   });
 
+  /** Staff set how long until the order reaches the student. */
+  r.patch("/orders/:id/eta", requireRole(ROLES.OPS), async (req, res) => {
+    const { minutes } = parse(z.object({ minutes: z.number().int().min(1, "At least 1 minute").max(48 * 60, "At most 2 days") }), req.body);
+    const o = await loadVisible(req, req.params.id as string);
+    const after = await setEta(c, o, minutes);
+    await audit(c, req.staff, "order.eta", o.orderNo, { etaAt: o.etaAt ?? null }, { etaAt: after.etaAt });
+    res.json((await withCustomer(c, [after]))[0]);
+  });
+
+  /** Assign a rider, or (staffId = your own id) take the delivery yourself. */
   r.post("/orders/:id/assign", requireRole(ROLES.OPS), async (req, res) => {
     const { staffId } = parse(z.object({ staffId: z.string().min(1) }), req.body);
     const o = await loadVisible(req, req.params.id as string);
     if (["delivered", "cancelled", "payment_pending"].includes(o.status)) throw badRequest(`Can't assign an order that is ${o.status.replace(/_/g, " ")}`);
-    const rider = await c.staff.findOne({ _id: staffId, role: "delivery", isActive: true });
+    const self = staffId === req.staff!.id;
+    const rider = await c.staff.findOne(self ? { _id: staffId, isActive: true } : { _id: staffId, role: "delivery", isActive: true });
     if (!rider) throw badRequest("Pick an active delivery person");
     await c.orders.updateOne({ _id: o.id }, { $set: { assignedTo: staffId } });
     let after: Order = { ...o, assignedTo: staffId };
     if (o.status === "ready") after = await applyStatus(c, after, "out_for_delivery", req.staff!.name);
     await audit(c, req.staff, "delivery.assign", o.orderNo, { assignedTo: o.assignedTo ?? null }, { assignedTo: rider.name });
     res.json((await withCustomer(c, [after]))[0]);
+  });
+
+  // ── Feedback: students rate a delivered order or write about the shop; managers read it.
+  r.post("/feedback", requireStudent, async (req, res) => {
+    const input = parse(feedbackBody, req.body);
+    const userId = req.student!.id;
+    let order: Order | undefined;
+    if (input.orderId) {
+      order = await loadVisible(req, input.orderId);
+      if (order.status !== "delivered") throw badRequest("You can rate an order once it's delivered");
+      if (order.feedback) throw badRequest("You've already rated this order");
+      if (!input.rating) throw badRequest("Pick 1 to 5 stars");
+    } else if (input.message.length < 3) throw badRequest("Write a few words");
+    // A student can't flood the inbox: at most 10 notes a day.
+    const today = await c.feedback.countDocuments({ userId, at: { $gte: new Date(Date.now() - 86_400_000).toISOString() } });
+    if (today >= 10) throw new HttpError(429, "Thanks! You've sent a lot of feedback today, please try again tomorrow.");
+    const at = nowIso();
+    const doc = {
+      _id: newId("f"), at, userId, message: input.message,
+      ...(input.rating && { rating: input.rating }),
+      ...(order && { orderId: order.id, orderNo: order.orderNo }),
+    };
+    try {
+      await c.feedback.insertOne(doc);
+    } catch (e) {
+      if ((e as { code?: number }).code === 11000) throw badRequest("You've already rated this order");
+      throw e;
+    }
+    if (order) await c.orders.updateOne({ _id: order.id }, { $set: { feedback: { rating: input.rating!, ...(input.message && { comment: input.message }), at } } });
+    res.status(201).json(out(doc) satisfies Feedback);
+  });
+
+  r.get("/feedback", requireRole(ROLES.MGMT), async (_req, res) => {
+    const list = (await c.feedback.find().sort({ at: -1 }).limit(500).toArray()).map(d => out(d) as Feedback);
+    const users = await c.users.find({ _id: { $in: [...new Set(list.map(f => f.userId))] } }, { projection: { name: 1, phone: 1 } }).toArray();
+    const byId = new Map(users.map(u => [u._id, { name: u.name, phone: u.phone }]));
+    res.json(list.map(f => ({ ...f, customer: byId.get(f.userId) })));
   });
 
   // ── Print jobs (belong to the Print department)

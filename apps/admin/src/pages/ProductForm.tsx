@@ -4,12 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowLeft, Archive } from "lucide-react";
+import { ArrowLeft, Archive, Trash2 } from "lucide-react";
 import { api, isService, SERVICE_STOCK, toPaise, toRupees, type Product } from "@bit/shared";
 import { Button, Card, ConfirmDialog, Input, Select, buttonClass } from "@bit/ui";
 import { PageHeader, QueryView } from "../components/common";
 import { PhotoField } from "../components/PhotoField";
-import { useAction, useDepartments, useMyDeptFilter } from "../hooks";
+import { useAction, useDepartments, useMe, useMyDeptFilter } from "../hooks";
 
 const schema = z.object({
   name: z.string().trim().min(2, "At least 2 characters").max(120),
@@ -48,6 +48,9 @@ function Editor({ product }: { product?: Product }) {
   const mine = useMyDeptFilter();
   const depts = (useDepartments().data ?? []).filter(d => mine(d.id));
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const me = useMe();
+  const canPurge = me.role === "super_admin" || me.role === "manager";
   const { register, handleSubmit, watch, setValue, formState: { errors, dirtyFields } } =
     useForm<Form>({ resolver: zodResolver(schema), defaultValues: toForm(product) });
 
@@ -68,12 +71,18 @@ function Editor({ product }: { product?: Product }) {
   const archive = useAction(() => api.deleteProduct(product!.id), {
     invalidate: [["products"]], success: "Product archived", onSuccess: () => navigate("/products"),
   });
+  const purge = useAction(() => api.deleteProduct(product!.id, { permanent: true }), {
+    invalidate: [["products"], ["dashboard"]], success: `${product?.name ?? "Product"} deleted`, onSuccess: () => navigate("/products"),
+  });
 
   return (
     <>
       <Link to="/products" className={buttonClass({ variant: "ghost", size: "sm", className: "mb-2 -ml-2" })}><ArrowLeft className="size-4" /> Products</Link>
       <PageHeader title={product ? `Edit ${product.name}` : "New product"}
-        actions={product?.isActive && <Button variant="outline" size="sm" onClick={() => setArchiveOpen(true)}><Archive className="size-3.5" /> Archive</Button>} />
+        actions={product && <>
+          {product.isActive && <Button variant="outline" size="sm" onClick={() => setArchiveOpen(true)}><Archive className="size-3.5" /> Archive</Button>}
+          {canPurge && <Button variant="outline" size="sm" className="text-danger" onClick={() => setDeleteOpen(true)}><Trash2 className="size-3.5" /> Delete permanently</Button>}
+        </>} />
 
       <form onSubmit={handleSubmit(v => save.mutate(v))} noValidate>
         <Card className="grid max-w-3xl gap-4 sm:grid-cols-2">
@@ -118,6 +127,11 @@ function Editor({ product }: { product?: Product }) {
         <ConfirmDialog open={archiveOpen} onOpenChange={setArchiveOpen} title={`Archive ${product.name}?`}
           message="It disappears from the shop. Past orders keep it, and you can make it visible again later." confirmLabel="Archive"
           loading={archive.isPending} onConfirm={() => archive.mutate(undefined)} danger />
+      )}
+      {product && (
+        <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} title={`Delete ${product.name} permanently?`}
+          message="It's removed from the shop and from this list for good, along with its stock history. Past orders still show it on their bills. This can't be undone; archive it instead if you might sell it again."
+          confirmLabel="Delete permanently" loading={purge.isPending} onConfirm={() => purge.mutate(undefined)} danger />
       )}
     </>
   );

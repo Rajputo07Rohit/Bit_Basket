@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Lock, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { COD_LIMIT, MIN_ORDER, USE_MOCK, formatPrice, type PaymentMode } from "@bit/shared";
+import { COD_LIMIT, DEFAULT_ETA_MINUTES, MIN_ORDER, USE_MOCK, formatPrice, scheduleLabel, type PaymentMode } from "@bit/shared";
 import { Button, Card, Skeleton } from "@bit/ui";
 import { useAuth } from "../features/auth/authStore";
 import { useCart } from "../features/cart/cartStore";
@@ -10,6 +10,7 @@ import { useCartSummary } from "../features/cart/useCartSummary";
 import { BillDetails } from "../features/cart/BillDetails";
 import { AddressCard, type Address } from "../features/checkout/AddressCard";
 import { PaymentOptions } from "../features/checkout/PaymentOptions";
+import { DeliveryTime } from "../features/checkout/DeliveryTime";
 import { useCreateOrder } from "../hooks/useOrders";
 import { useSettings } from "../hooks/useSettings";
 import { PageHeader } from "../layouts/PageHeader";
@@ -24,6 +25,7 @@ export default function Checkout() {
   const [address, setAddress] = useState<Address>({ hostel: user.hostel, room: user.room });
   const [mode, setMode] = useState<PaymentMode>("upi");
   const [simulateFail, setSimulateFail] = useState(false);
+  const [scheduledFor, setScheduledFor] = useState<string | undefined>();
   const settings = useSettings().data;
   const codLimit = settings?.codLimit ?? COD_LIMIT;
   const minOrder = settings?.minOrder ?? MIN_ORDER;
@@ -42,7 +44,7 @@ export default function Checkout() {
   const cantPay = onlineOff && !!codReason;
 
   const place = () => create.mutate(
-    { userId: user.id, lines: s.lines, address, paymentMode: payMode },
+    { userId: user.id, lines: s.lines, address, paymentMode: payMode, scheduledFor },
     {
       onSuccess: orders => {
         clear();
@@ -65,6 +67,10 @@ export default function Checkout() {
             <AddressCard value={address} onChange={setAddress} name={user.name} phone={user.phone} />
           </Card>
           <Card>
+            <h2 className="mb-3 text-base font-bold">Delivery time</h2>
+            <DeliveryTime value={scheduledFor} onChange={setScheduledFor} etaMinutes={settings?.etaMinutes ?? DEFAULT_ETA_MINUTES} />
+          </Card>
+          <Card>
             <h2 className="mb-3 text-base font-bold">Pay with</h2>
             <PaymentOptions value={payMode} onChange={setMode} codDisabledReason={codReason} onlineDisabledReason={onlineReason} />
             {cantPay && <p className="mt-3 text-xs text-danger">Online payment is unavailable and this order can't be paid in cash. Please reduce your order or try later.</p>}
@@ -80,6 +86,7 @@ export default function Checkout() {
         <Card className="lg:sticky lg:top-24">
           {s.loading ? <Skeleton className="h-32 w-full" />
             : <BillDetails subtotal={s.subtotal} savings={s.savings} deliveryFee={s.deliveryFee} deliveries={s.deptIds.length} total={s.total} />}
+          {scheduledFor && <p className="mt-3 rounded-lg bg-brand-soft/60 p-2.5 text-xs font-medium text-brand-dark">Scheduled for {scheduleLabel(scheduledFor)}</p>}
           {belowMin && <p className="mt-3 rounded-lg bg-warning/10 p-2.5 text-xs text-warning">Minimum order is {formatPrice(minOrder)}. Add {formatPrice(minOrder - s.subtotal)} more.</p>}
           {create.isError && (
             <p className="mt-3 flex items-start gap-2 rounded-lg bg-danger/10 p-2.5 text-xs text-danger">

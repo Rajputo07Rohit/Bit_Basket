@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { api, toPaise, toRupees, type Settings as SettingsT } from "@bit/shared";
+import { api, DEFAULT_ETA_MINUTES, toPaise, toRupees, type Settings as SettingsT } from "@bit/shared";
 import { Button, Card, Input, Textarea } from "@bit/ui";
 import { PageHeader, QueryView } from "../components/common";
 import { useAction } from "../hooks";
@@ -12,6 +12,7 @@ const schema = z.object({
   minOrder: z.coerce.number<number>().min(0, "Can't be negative"),
   codLimit: z.coerce.number<number>().min(0, "Can't be negative"),
   announcement: z.string().trim().max(300, "Keep it under 300 characters"),
+  etaMinutes: z.coerce.number<number>().int("Whole minutes").min(1, "At least 1 minute").max(240, "At most 240 minutes"),
 });
 type Form = z.infer<typeof schema>;
 
@@ -25,19 +26,25 @@ export default function Settings() {
   );
 }
 
+const toForm = (s: SettingsT): Form => ({
+  deliveryFee: toRupees(s.deliveryFee), minOrder: toRupees(s.minOrder), codLimit: toRupees(s.codLimit),
+  announcement: s.announcement, etaMinutes: s.etaMinutes ?? DEFAULT_ETA_MINUTES,
+});
+
 function SettingsForm({ settings }: { settings: SettingsT }) {
   const { register, handleSubmit, reset, formState: { errors, isDirty } } = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { deliveryFee: toRupees(settings.deliveryFee), minOrder: toRupees(settings.minOrder), codLimit: toRupees(settings.codLimit), announcement: settings.announcement },
+    defaultValues: toForm(settings),
   });
-  const m = useAction((v: Form) => api.saveSettings({ deliveryFee: toPaise(v.deliveryFee), minOrder: toPaise(v.minOrder), codLimit: toPaise(v.codLimit), announcement: v.announcement }), {
-    invalidate: [["settings"]], success: "Settings saved",
-    onSuccess: s => reset({ deliveryFee: toRupees(s.deliveryFee), minOrder: toRupees(s.minOrder), codLimit: toRupees(s.codLimit), announcement: s.announcement }),
+  const m = useAction((v: Form) => api.saveSettings({ deliveryFee: toPaise(v.deliveryFee), minOrder: toPaise(v.minOrder), codLimit: toPaise(v.codLimit), announcement: v.announcement, etaMinutes: v.etaMinutes }), {
+    invalidate: [["settings"], ["departments"]], success: "Settings saved",
+    onSuccess: s => reset(toForm(s)),
   });
   return (
     <form onSubmit={handleSubmit(v => m.mutate(v))} noValidate>
       <Card className="grid max-w-2xl gap-4 sm:grid-cols-3">
-        <Input label="Default delivery fee (₹)" type="number" step="0.01" min={0} hint="Departments can override it" error={errors.deliveryFee?.message} {...register("deliveryFee")} />
+        <Input label="Delivery fee (₹)" type="number" step="0.01" min={0} hint="Saving a new fee applies it to every department" error={errors.deliveryFee?.message} {...register("deliveryFee")} />
+        <Input label="Delivery time (minutes)" type="number" min={1} max={240} hint="Shown at the top of the shop, e.g. 10 min" error={errors.etaMinutes?.message} {...register("etaMinutes")} />
         <Input label="Minimum order (₹)" type="number" step="0.01" min={0} hint="0 = no minimum" error={errors.minOrder?.message} {...register("minOrder")} />
         <Input label="Cash on delivery limit (₹)" type="number" step="0.01" min={0} hint="Bigger orders must pay online" error={errors.codLimit?.message} {...register("codLimit")} />
         <div className="sm:col-span-3">

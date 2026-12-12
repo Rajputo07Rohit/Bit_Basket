@@ -8,6 +8,7 @@ import { newId, out } from "../db";
 import { badRequest, notFound, parse, ymd } from "../http";
 import { newPasswordFields, passwordRule } from "../passwords";
 import { cleanupPrintFiles, storageReport } from "../printFiles";
+import { readSettings as readStoreSettings } from "../orders";
 
 const ROLE_ENUM = z.enum(["super_admin", "manager", "dept_staff", "delivery"]);
 
@@ -28,6 +29,7 @@ const settingsBody = z.object({
   minOrder: z.number().int().min(0).max(10_000_000),
   codLimit: z.number().int().min(0).max(10_000_000),
   announcement: z.string().trim().max(300),
+  etaMinutes: z.number().int().min(1).max(240),
 }).partial().strict();
 
 const DEPT_SLUGS: DeptSlug[] = ["print", "stationery", "hostel", "food"];
@@ -36,7 +38,6 @@ const shiftDay = (date: string, days: number) => {
   const d = new Date(`${date}T12:00:00+05:30`); d.setDate(d.getDate() + days); return ymd(d);
 };
 const SETTINGS_ID = "global";
-const DEFAULT_SETTINGS: Settings = { deliveryFee: 1000, minOrder: 0, codLimit: 50000, announcement: "" };
 
 export function adminRoutes({ c, config }: Ctx) {
   const r = Router();
@@ -124,18 +125,18 @@ export function adminRoutes({ c, config }: Ctx) {
   });
 
   // ── Settings: everyone logged in can read (fees show on order screens); super admins change them.
-  const readSettings = async () => {
-    const s = await c.settings.findOne({ _id: SETTINGS_ID });
-    if (!s) return DEFAULT_SETTINGS;
-    const { _id, ...rest } = s;
-    return rest;
-  };
+  const readSettings = (): Promise<Settings> => readStoreSettings(c);
   r.get("/settings", async (_req, res) => { res.json({ ...(await readSettings()), onlinePayments: config.payments === "simulated" || config.payments === "cashfree" }); });
   r.put("/settings", requireRole(ROLES.SUPER), async (req, res) => {
     const patch = parse(settingsBody, req.body);
     const before = await readSettings();
     const after = { ...before, ...patch };
     await c.settings.updateOne({ _id: SETTINGS_ID }, { $set: after }, { upsert: true });
+    // One delivery fee for the whole shop: a new value is what every department charges from now on
+    // (a department can still be changed on its own afterwards).
+    if (patch.deliveryFee !== undefined && patch.deliveryFee !== before.deliveryFee) {
+      await c.departments.updateMany({}, { $set: { deliveryFee: patch.deliveryFee } });
+    }
     await audit(c, req.staff, "settings.update", "settings", before, after);
     res.json(after);
   });

@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@bit/shared";
 
 export const useDepartments = () =>
-  useQuery({ queryKey: ["departments"], queryFn: () => api.getDepartments(), staleTime: 5 * 60_000 });
+  // Delivery fees and open/closed come from here, so admin changes should show up quickly.
+  useQuery({ queryKey: ["departments"], queryFn: () => api.getDepartments(), staleTime: 30_000, refetchInterval: 2 * 60_000 });
 
 /** Departments keyed by id, handy for ETA and open/closed lookups. */
 export const useDeptMap = () => {

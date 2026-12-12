@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, type CreateOrderInput, type Order, type OrderStatus } from "@bit/shared";
+import { api, type CreateOrderInput, type FeedbackInput, type Order, type OrderStatus } from "@bit/shared";
 import { openCashfree } from "../features/checkout/cashfree";
 import { useAuth } from "../features/auth/authStore";
 import { useCart } from "../features/cart/cartStore";
@@ -105,6 +105,20 @@ export const useReorder = () => {
     onSuccess: ({ added, missing }) => {
       if (!added) toast.error("These items aren't available right now");
       else toast.success(`Added ${added} item${added > 1 ? "s" : ""} to cart${missing ? ` · ${missing} unavailable` : ""}`);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+};
+
+/** Rate a delivered order (orderId + stars) or send general feedback (message only). */
+export const useSendFeedback = () => {
+  const qc = useQueryClient();
+  const userId = useAuth(s => s.user?.id ?? "");
+  return useMutation({
+    mutationFn: (input: FeedbackInput) => api.sendFeedback({ ...input, userId }),
+    onSuccess: (_f, input) => {
+      if (input.orderId) qc.invalidateQueries({ queryKey: ["orders"] });
+      toast.success("Thanks for your feedback!");
     },
     onError: (e: Error) => toast.error(e.message),
   });

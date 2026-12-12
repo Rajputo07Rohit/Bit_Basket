@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { LogOut, RotateCcw, HelpCircle, ChevronRight, Pencil } from "lucide-react";
+import { LogOut, RotateCcw, HelpCircle, ChevronRight, Pencil, MessageSquareHeart } from "lucide-react";
 import { resetDb, USE_MOCK } from "@bit/shared";
-import { Button, Card, ThemeToggle } from "@bit/ui";
+import { Button, Card, Dialog, Textarea, ThemeToggle } from "@bit/ui";
+import { useSendFeedback } from "../hooks/useOrders";
 import { useAuth } from "../features/auth/authStore";
 import { useCart } from "../features/cart/cartStore";
 
@@ -9,6 +11,7 @@ export default function Profile() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const clearCart = useCart(s => s.clear);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   if (!user) return null;
 
   const rows: [string, string][] = [
@@ -40,9 +43,13 @@ export default function Profile() {
       </Card>
 
 
-      <Card className="p-0">
+      <Card className="divide-y divide-line p-0">
+        <button type="button" onClick={() => setFeedbackOpen(true)} className="flex w-full items-center gap-3 px-3 py-3 text-left">
+          <MessageSquareHeart className="size-5 text-muted" /> <span className="flex-1">Send feedback</span><ChevronRight className="size-4 text-muted" />
+        </button>
         <Link to="/help" className="flex items-center gap-3 px-3 py-3"><HelpCircle className="size-5 text-muted" /> <span className="flex-1">Help & support</span><ChevronRight className="size-4 text-muted" /></Link>
       </Card>
+      {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
 
       <Button variant="outline" onClick={() => { logout(); clearCart(); navigate("/login", { replace: true }); }}>
         <LogOut className="size-4" /> Log out
@@ -54,5 +61,23 @@ export default function Profile() {
         </Button>
       )}
     </div>
+  );
+}
+
+/** General feedback about the shop (orders are rated from their own page). */
+function FeedbackDialog({ onClose }: { onClose: () => void }) {
+  const [message, setMessage] = useState("");
+  const send = useSendFeedback();
+  return (
+    <Dialog open onOpenChange={o => !o && onClose()} title="Send feedback"
+      description="Ideas, missing products, problems: tell us anything. The BitBasket team reads every message."
+      footer={<>
+        <Button variant="outline" onClick={onClose} disabled={send.isPending}>Cancel</Button>
+        <Button loading={send.isPending} disabled={message.trim().length < 3}
+          onClick={() => send.mutate({ message: message.trim() }, { onSuccess: onClose })}>Send</Button>
+      </>}>
+      <Textarea autoFocus rows={5} maxLength={1000} value={message} onChange={e => setMessage(e.target.value)}
+        placeholder="e.g. Please stock A4 spiral notebooks" aria-label="Your feedback" hint={`${message.length}/1000`} />
+    </Dialog>
   );
 }
